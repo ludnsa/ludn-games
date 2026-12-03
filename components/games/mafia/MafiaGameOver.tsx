@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { RotateCcw, Loader2, Home, DoorOpen, Moon, VenetianMask, Ghost } from "lucide-react";
+import { RotateCcw, Loader2, Home, DoorOpen, Moon, VenetianMask, Ghost, Crosshair } from "lucide-react";
 import { MAFIA_ROLES } from "@/constants/mafia";
 import type { MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
 import { AnnouncementIcon, Panel, RoleIcon } from "./MafiaParts";
@@ -54,11 +54,19 @@ export default function MafiaGameOver({ ctx }: { ctx: MafiaGameCtx }) {
         </p>
       </div>
 
-      {/* اللعبة انحسمت بالليل: مين مات في ليلة الحسم */}
+      {/* اللعبة انحسمت بالليل (مين مات في ليلة الحسم)، أو بطلقة القناص */}
       {(room.announcements ?? []).length > 0 && (
         <Panel className="border-rose-500/40">
           <h3 className="text-[15px] font-black mb-2 flex items-center gap-2">
-            <Moon size={18} className="text-ludn-gold-text" /> ليلة الحسم
+            {room.announcements.every((a) => a.kind === "snipe" || a.kind === "snipe_shield") ? (
+              <>
+                <Crosshair size={18} className="text-ludn-gold-text" /> الطلقة اللي حسمت اللعبة
+              </>
+            ) : (
+              <>
+                <Moon size={18} className="text-ludn-gold-text" /> ليلة الحسم
+              </>
+            )}
           </h3>
           <ul className="flex flex-col gap-1.5">
             {room.announcements.map((a, i) => (

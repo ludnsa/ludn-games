@@ -17,6 +17,7 @@ import {
   playMafiaAgain,
   renameMafiaPlayer,
   setMafiaDiscussionTime,
+  shootMafiaSniper,
   skipMafiaPhase,
   startMafiaDiscussion,
   startMafiaGame,
@@ -29,7 +30,8 @@ import type { MafiaRole, MafiaSettings } from "@/types";
 /**
  * طلبات اللعب من الجوال: حالتي الخاصة (view)، "شفت دوري" (seen)، وصول شاشة الليل (got)،
  * انتقال المرحلة لما يخلص المؤقت (advance)، عضو المافيا ياخذ القرار لو القائد ما وصلته مهمته (lead)،
- * اختيار الليل (act)، جواب التمويه (decoy)، التصويت (vote)، اختيار الشيخ (sheikh)، تغيير الاسم (rename)
+ * اختيار الليل (act)، جواب التمويه (decoy)، التصويت (vote)، اختيار الشيخ (sheikh)، تغيير الاسم (rename)،
+ * طلقة القناص (shoot)
  * — كلها بمفتاح اللاعب السري. وأزرار المنشئ ونبضة جلسته (host-*) — بحساب المنشئ المسجّل
  * (نفس التحقق اللي بدوال السيرفر: requireHost).
  *
@@ -101,6 +103,10 @@ async function run(op: string, b: Body) {
     case "rename":
       if (typeof b.displayName !== "string") return BAD;
       return renameMafiaPlayer({ roomCode, token, displayName: b.displayName });
+    case "shoot":
+      // القناص يطلق وقت النقاش (السيرفر يتحقق من كل شي — أي جوال يقدر يرسلها، والرفض نفسه لغير القناص)
+      if (typeof b.targetId !== "string") return BAD;
+      return shootMafiaSniper({ roomCode, token, targetId: b.targetId, ...withSeq });
 
     // ----- أزرار المنشئ -----
     case "host-ping":

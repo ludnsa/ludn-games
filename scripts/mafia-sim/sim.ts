@@ -15,7 +15,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { MAFIA_CONFIG, MAFIA_NIGHT_ORDER, MAFIA_ROLES } from "@/constants/mafia";
-import { agentLeakText, buildRoleDeck, checkWinner, countVotes, groupVoters, isAgentNight, isFastMafia, isSecretVote, mafiaCanPassStep, mafiaLeaderId, mafiaNightSteps, type EnginePlayer } from "@/lib/game/mafia-engine";
+import { agentLeakText, buildRoleDeck, checkWinner, countVotes, groupVoters, isAgentNight, isFastMafia, isSecretVote, mafiaCanPassStep, mafiaLeaderId, mafiaNightSteps, sniperShotText, type EnginePlayer } from "@/lib/game/mafia-engine";
 import type { MafiaNightStep, MafiaRole, MafiaRoom, MafiaSettings } from "@/types";
 import * as mafia from "@/actions/mafia";
 import { FakeSupabase } from "./fakes/fake-supabase";
@@ -78,10 +78,12 @@ export type Behavior = {
   resend: number;
   /** احتمال إن المنشئ يذبح لاعب وسط النقاش (غشاش، أو الممنوع من الكلام تكلم) — بضغطة ممكن تنعاد */
   hostKill: number;
+  /** احتمال إن القناص (حي وطلقته باقية) يطلق بكل نقاش — على لاعب عشوائي، والطلب ممكن ينعاد */
+  snipe: number;
 };
 
-export const CALM: Behavior = { lateAck: 0, offline: 0, noPick: 0, hostSkip: 0, noSeen: 0, resend: 0, hostKill: 0 };
-export const MESSY: Behavior = { lateAck: 0.15, offline: 0.08, noPick: 0.12, hostSkip: 0.1, noSeen: 0.1, resend: 0.15, hostKill: 0.04 };
+export const CALM: Behavior = { lateAck: 0, offline: 0, noPick: 0, hostSkip: 0, noSeen: 0, resend: 0, hostKill: 0, snipe: 0.5 };
+export const MESSY: Behavior = { lateAck: 0.15, offline: 0.08, noPick: 0.12, hostSkip: 0.1, noSeen: 0.1, resend: 0.15, hostKill: 0.04, snipe: 0.3 };
 
 export interface Truth {
   id: string;
@@ -110,6 +112,10 @@ export interface Scenario {
    * undefined = عادي.
    */
   decoyAtClaim?: (p: Truth, night: number, roles: Record<string, MafiaRole>) => { target: string; offsetMs: number } | undefined;
+  /** القناص بالنقاش: معرّف الهدف، أو null = ما يطلق، أو undefined = حسب السلوك (behavior.snipe) */
+  snipe?: (p: Truth, night: number, roles: Record<string, MafiaRole>, alive: Truth[]) => string | null | undefined;
+  /** يشتغل أول كل مرحلة (قبل الأجهزة) — للسيناريوهات اللي تجرب طلبات مرفوضة بمراحل معيّنة */
+  onPhase?: (phase: string, h: { code: string; players: Truth[]; sim: MafiaSim; night: number; seq: number; v: (m: string) => void }) => Promise<void>;
 }
 
 export interface PickCtx {
@@ -139,6 +145,8 @@ export interface GameResult {
   magician: MagicianStat | null;
   /** العميل: وش صار (null = مو من فئات اللعبة) */
   agent: AgentStat | null;
+  /** القناص: وش صار (null = مو من فئات اللعبة) */
+  sniper: SniperStat | null;
   /** ضغطات التمويه بلحظة انتقال القرار: انحفظت تمويه أو رفضها السيرفر ("اختر من مهمتك") */
   decoyAtClaim: { night: number; playerId: string; target: string; outcome: "saved" | "rejected" }[];
   /**
@@ -167,6 +175,22 @@ export interface AgentStat {
   died: boolean;
   /** المافيا ذبحوا العميل */
   killedByMafia: boolean;
+}
+
+export interface SniperStat {
+  /** كم طلقة انقبلت (مرة وحدة باللعبة بالكثير) */
+  shots: number;
+  /** الهدف طلع */
+  killed: number;
+  /** الجندي صدها بدرعه */
+  shielded: number;
+  /** الطلقة حسمت اللعبة على طول */
+  wins: number;
+  /** طلقة ثانية انرفضت (مثل المفروض) */
+  secondRejected: number;
+  /** الليلة اللي قبل نقاش الطلقة */
+  night: number | null;
+  targetRole: MafiaRole | null;
 }
 
 export interface MagicianStat {
@@ -322,6 +346,91 @@ export class MafiaSim {
     return r;
   }
 
+  private secretOf(id: string) {
+    return this.db.rows("mafia_secrets").find((s) => s.player_id === id);
+  }
+
+  /**
+   * القناص بالنقاش: يطلق (السيناريو أو behavior.snipe) ويتأكد: طلقة وحدة باللعبة (صف واحد، وطلقة ثانية تنرفض)،
+   * الهدف طلع وفئته ما انكشفت (أو الجندي صدها بدرعه)، ما مات أحد ثاني (المنتقم ما ينفجر)، القناص حي وانكشف بالإعلان
+   * مرة وحدة، والفوز انفحص على طول. الإعادة (بنفس اللحظة أو بعد الرد) ترجع نفس الرد وما تغيّر شي.
+   */
+  private async snipe(code: string, players: Truth[], scenario: Scenario, result: GameResult, v: (m: string) => void): Promise<"ended" | null> {
+    const room = this.room(code);
+    const roles = this.roles(code);
+    const alive = players.filter((p) => this.aliveIds(code).has(p.id));
+    const sniper = alive.find((p) => roles[p.id] === "sniper");
+    if (!sniper || this.secretOf(sniper.id)?.ability_used) return null;
+    const others = alive.filter((p) => p.id !== sniper.id);
+    const want = scenario.snipe?.(sniper, room.night_number, roles, alive);
+    const target = want === undefined ? (this.chance(this.behavior.snipe) && others.length ? this.pickOne(others).id : null) : want;
+    if (!target) return null;
+    const targetP = players.find((p) => p.id === target)!;
+    const aliveBefore = this.aliveIds(code);
+    const bombsBefore = (room.announcements ?? []).filter((a) => a.kind === "bomb").length;
+    const shieldCase = roles[target] === "soldier" && !this.secretOf(target)?.soldier_shield_used;
+    const send = () => mafia.shootMafiaSniper({ roomCode: code, token: sniper.token, targetId: target, seq: room.phase_seq });
+    const mode = this.chance(this.behavior.resend) ? (this.chance(0.5) ? "together" : "later") : null;
+    let res: Awaited<ReturnType<typeof send>>;
+    if (mode === "together") {
+      const [a, b] = await Promise.all([send(), send()]);
+      if (!a.success || !b.success) v(`القناص: الطلقة المكررة بنفس اللحظة: ${a.success ? "نجح" : a.error} / ${b.success ? "نجح" : b.error}`);
+      res = a.success ? a : b;
+    } else res = await send();
+    if (!res.success) {
+      v(`القناص: الطلقة انرفضت: ${res.error}`);
+      return null;
+    }
+    if (mode === "later") {
+      const again = await send();
+      if (!again.success) v(`القناص: إعادة الطلقة بعد الرد انرفضت: ${again.error}`);
+    }
+    const s = result.sniper!;
+    s.shots++;
+    s.night = room.night_number;
+    s.targetRole = roles[target];
+    const after = this.room(code);
+    const rows = this.db.rows("mafia_actions").filter((a) => a.room_code === code && a.step === "snipe");
+    if (rows.length !== 1 || rows[0].target_id !== target || rows[0].actor_id !== sniper.id) v(`القناص: صفوف الطلقة ${rows.length}`);
+    if (!this.secretOf(sniper.id)?.ability_used) v("القناص: طلقته ما انحسبت عليه");
+    const aliveNow = this.aliveIds(code);
+    if (!aliveNow.has(sniper.id)) v("القناص مات بطلقته");
+    if (shieldCase) {
+      if (!aliveNow.has(target) || !this.secretOf(target)?.soldier_shield_used) v("القناص: الجندي ما صد الطلقة بدرعه");
+      s.shielded++;
+    } else {
+      if (aliveNow.has(target)) v("القناص: اللي انضرب ما طلع");
+      s.killed++;
+    }
+    // ما مات غيره (المنتقم ما ينفجر بالطلقة، والطبيب ما ينقذ بالنهار)
+    const newlyDead = [...aliveBefore].filter((id) => !aliveNow.has(id));
+    if (newlyDead.length !== (shieldCase ? 0 : 1)) v(`القناص: الطلقة طلّعت ${newlyDead.length} لاعب`);
+    // إعلانات اليوم فيها انفجار الليلة اللي قبل (لو فيه): المهم ما انضاف انفجار جديد مع الطلقة
+    if (after.phase !== "ended" && (after.announcements ?? []).filter((a) => a.kind === "bomb").length !== bombsBefore) v("القناص: المنتقم انفجر بالطلقة");
+    // الإعلان: مرة وحدة بنص القناص واسمه (القناص ينكشف، وفئة الهدف لا)
+    const text = sniperShotText(sniper.name, targetP.name, shieldCase ? "shield" : "killed");
+    const anns = (after.announcements ?? []).filter((a) => a.kind === "snipe" || a.kind === "snipe_shield");
+    if (anns.length !== 1 || anns[0].text !== text || anns[0].actorId !== sniper.id || anns[0].targetId !== target) v(`القناص: الإعلان ${JSON.stringify(anns)}`);
+    if (anns.some((a) => /مافيا|مواطن|المحقق|الطبيب|العميل|الجوكر|المنتقم/.test(a.text))) v(`القناص: الإعلان كشف فئة: ${anns[0]?.text}`);
+    // الفوز ينفحص على طول بعد الطلقة
+    const expected = checkWinner(this.engineOf(code));
+    if (expected) {
+      if (after.phase !== "ended" || after.winner !== expected) v(`القناص: بعد الطلقة الفائز المفروض ${expected} والغرفة ${after.phase}/${after.winner}`);
+      else s.wins++;
+      return "ended";
+    }
+    if (after.phase !== "discussion") v(`القناص: بعد الطلقة المرحلة صارت ${after.phase}`);
+    // طلقة ثانية: مرفوضة وما تغيّر شي
+    const rest = players.filter((p) => aliveNow.has(p.id) && p.id !== sniper.id);
+    if (rest.length && this.chance(0.3)) {
+      const second = await mafia.shootMafiaSniper({ roomCode: code, token: sniper.token, targetId: this.pickOne(rest).id, seq: after.phase_seq });
+      if (second.success) v("القناص: طلقة ثانية انقبلت");
+      else s.secondRejected++;
+      if (this.aliveIds(code).size !== aliveNow.size) v("القناص: الطلقة الثانية غيّرت شي");
+    }
+    return null;
+  }
+
   /** "جولة جديدة بنفس اللاعبين" (ضغطة منشئ، بإعادتها) — يرجّع المخالفات */
   async playAgain(code: string, hostUser: string): Promise<{ violations: string[]; hostTogether: number; hostLater: number }> {
     const violations: string[] = [];
@@ -384,6 +493,7 @@ export class MafiaSim {
       leadMoves: 0,
       magician: null,
       agent: null,
+      sniper: null,
       decoyAtClaim: [],
       resends: { together: 0, later: 0, hostTogether: 0, hostLater: 0, voteTogether: 0, voteLater: 0, sheikhTogether: 0, sheikhLater: 0, sheikhStale: 0 },
       mornings: [],
@@ -415,6 +525,9 @@ export class MafiaSim {
     const magicianId = players.find((p) => originalRoles[p.id] === "magician")?.id ?? null;
     if (settings.optionalRoles.includes("agent")) {
       result.agent = { leaks: 0, leakNights: [], mafiaSaw: 0, sameMoment: 0, died: false, killedByMafia: false };
+    }
+    if (settings.optionalRoles.includes("sniper")) {
+      result.sniper = { shots: 0, killed: 0, shielded: 0, wins: 0, secondRejected: 0, night: null, targetRole: null };
     }
 
     // الأدوار العامة (الصفوف المبثوثة) ما فيها أدوار
@@ -526,6 +639,9 @@ export class MafiaSim {
         lastSeq = room.phase_seq;
       }
 
+      if (scenario.onPhase) await scenario.onPhase(room.phase, { code, players, sim: this, night: room.night_number, seq: room.phase_seq, v });
+      if (this.room(code).phase_seq !== room.phase_seq) continue;
+
       switch (room.phase) {
         case "reveal": {
           const seq = room.phase_seq;
@@ -626,6 +742,8 @@ export class MafiaSim {
         }
 
         case "discussion": {
+          // القناص يطلق (مثل الجوال: بعد ما يختار ويأكد، ومعه رقم مرحلة النقاش، والطلب ممكن ينعاد)
+          if (result.sniper && (await this.snipe(code, players, scenario, result, v)) === "ended") break;
           // المنشئ يذبح وسط النقاش (الممنوع تكلم، أو غشاش) — والضغطة ممكن تنعاد: ينذبح مرة وحدة وإعلان واحد
           if (this.chance(this.behavior.hostKill)) {
             const silenced = (room.announcements ?? []).find((a) => a.kind === "silence")?.targetId;
@@ -1148,5 +1266,6 @@ export const ROLE_LABELS: Record<MafiaRole, string> = {
   silencer: "المسكت",
   sheikh: "الشيخ",
   agent: "العميل",
+  sniper: "القناص",
 };
 export { ALL_ROLES, mafiaNightSteps, randomUUID };

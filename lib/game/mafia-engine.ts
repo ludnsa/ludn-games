@@ -407,6 +407,20 @@ export function hitFate(target: EnginePlayer, protectedIds: string[]): MafiaHitF
   return "killed";
 }
 
+/**
+ * طلقة القناص (بالنهار): الطبيب ما يقدر ينقذ. الجندي ودرعه باقي ينجو (يروح درعه وينكشف إنه الجندي)،
+ * وغيره يطلع على طول وفئته ما تنكشف. المنتقم ما ينفجر (الانفجار بس بذبح المافيا أو التصويت).
+ */
+export function sniperFate(target: EnginePlayer): "killed" | "shield" {
+  return target.role === "soldier" && !target.soldierShieldUsed ? "shield" : "killed";
+}
+
+/** إعلان الطلقة للكل — القناص ينكشف باسمه */
+export function sniperShotText(sniperName: string, targetName: string, fate: "killed" | "shield"): string {
+  const shot = `🎯 ${sniperName} القناص أطلق على ${targetName}`;
+  return fate === "shield" ? `${shot}… بس طلع الجندي ونجا!` : shot;
+}
+
 /** نص انفجار المنتقم حسب مصير هدفه (بعد "المنتقم" أو "طلع المنتقم!") */
 export function blastText(targetName: string, fate: MafiaHitFate): string {
   if (fate === "saved") return `فجّر نفسه على ${targetName}… بس كان محمي ونجا!`;

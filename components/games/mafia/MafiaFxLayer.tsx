@@ -19,8 +19,8 @@ interface ActiveFx extends MafiaFxEvent {
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
 
-const BLOOD_KINDS: MafiaFxKind[] = ["kill", "win_mafia", "victim", "hushed", "victim_hushed", "victim_cheat"];
-const VICTIM_KINDS: MafiaFxKind[] = ["victim", "victim_bomb", "escaped", "victim_hushed", "victim_cheat"];
+const BLOOD_KINDS: MafiaFxKind[] = ["kill", "win_mafia", "victim", "hushed", "victim_hushed", "victim_cheat", "victim_snipe"];
+const VICTIM_KINDS: MafiaFxKind[] = ["victim", "victim_bomb", "escaped", "victim_hushed", "victim_cheat", "victim_snipe"];
 
 function prepare(e: MafiaFxEvent): ActiveFx {
   const d = Math.max(e.duration, 1);
@@ -75,6 +75,7 @@ const VICTIM_TEXT: Partial<Record<MafiaFxKind, { title: string; sub: string; rol
   escaped: { title: "المافيا حاولوا يذبحونك!", sub: "بس فكك الله", role: "mafia" },
   victim_hushed: { title: "تكلمت وأنت ممنوع!", sub: "المسكت سكّتك… وطلعت من اللعبة", role: "silencer" },
   victim_cheat: { title: "انذبحت بسبب الغش!", sub: "المنشئ صادك… وطلعت من اللعبة", role: "mafia" },
+  victim_snipe: { title: "القناص صادك!", sub: "طلقة وحدة… وطلعت من اللعبة", role: "sniper" },
 };
 
 export default function MafiaFxLayer() {
@@ -109,7 +110,7 @@ export default function MafiaFxLayer() {
 function sceneSeconds(e: MafiaFxEvent): number {
   const base = Math.max(e.duration, 1.2) + 1;
   if (e.kind === "escaped") return Math.min(base, MAFIA_CONFIG.NIGHT_DONE_SECONDS - 0.6);
-  if (e.kind === "victim" || e.kind === "victim_bomb" || e.kind === "victim_hushed" || e.kind === "victim_cheat") {
+  if (e.kind === "victim" || e.kind === "victim_bomb" || e.kind === "victim_hushed" || e.kind === "victim_cheat" || e.kind === "victim_snipe") {
     return Math.max(base, 6);
   }
   // الحماية تملأ شاشة "تمت الحماية" (5 ثواني) بدل ما تخلص بعد ثانيتين
@@ -127,7 +128,7 @@ function FxScene({ fx }: { fx: ActiveFx }) {
     // الغلاف كله يختفي تدريجياً في النهاية
     <div className="mfx-scene" style={{ animationDuration: `${total}s` }}>
       {/* ظلام الأطراف */}
-      {(k === "kill" || k === "doom" || k === "win_mafia" || k === "hushed" || victim) && (
+      {(k === "kill" || k === "doom" || k === "win_mafia" || k === "hushed" || k === "snipe" || victim) && (
         <div className="mfx-vignette" style={{ animationDuration: `${total}s` }} />
       )}
       {/* المحقق: أحمر لو مافيا، أزرق لو مواطن */}
@@ -170,7 +171,7 @@ function FxScene({ fx }: { fx: ActiveFx }) {
         fx.peaks.map((p, i) => <div key={i} className="mfx-flash mfx-flash-red" style={{ animationDelay: `${p}s` }} />)}
       {k === "miss" &&
         fx.peaks.map((p, i) => <div key={i} className="mfx-flash mfx-flash-blue" style={{ animationDelay: `${p}s` }} />)}
-      {(k === "flash" || k === "reveal_mafia" || k === "investigate") &&
+      {(k === "flash" || k === "reveal_mafia" || k === "investigate" || k === "snipe" || k === "victim_snipe") &&
         fx.peaks.map((p, i) => (
           <div
             key={i}

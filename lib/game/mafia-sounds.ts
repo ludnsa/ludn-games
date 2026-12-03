@@ -40,7 +40,9 @@ export type MafiaSound =
   | "win"
   /** فوز المافيا: كورد شرير */
   | "evil"
-  | "reveal";
+  | "reveal"
+  /** طلقة القناص: طلقة حادة وصداها */
+  | "shot";
 
 const MUTE_KEY = "mafia_muted";
 
@@ -87,6 +89,7 @@ const SYNTH_TIMING: Record<MafiaSound, MafiaSoundTiming> = {
   win: { duration: 3, peaks: [0, 0.22, 0.44, 0.66, 1.2] },
   evil: { duration: 3.2, peaks: [0, 1.2] },
   reveal: { duration: 3, peaks: [1.4] },
+  shot: { duration: 1.6, peaks: [0.05] },
 };
 
 const fileBuffers = new Map<MafiaSound, AudioBuffer>();
@@ -574,6 +577,14 @@ const SOUNDS: Record<MafiaSound, (ac: AudioContext) => void> = {
     tone(ac, { freq: 55, dur: 2.5, type: "sine", gain: 0.5, attack: 0.05, send: 0.5 });
     noise(ac, { dur: 1.5, filter: "bandpass", freq: 200, to: 3000, q: 2, gain: 0.15, attack: 1.2, send: 0.6 });
     brassHit(ac, [110, 131, 165], 1.4, 1.6, 0.07);
+  },
+
+  shot: (ac) => {
+    // الطلقة: فرقعة حادة + ضربة باص، وصداها يرجع من بعيد
+    noise(ac, { dur: 0.09, filter: "highpass", freq: 1800, gain: 0.9, attack: 0.002, send: 0.7 });
+    noise(ac, { dur: 0.35, at: 0.01, filter: "lowpass", freq: 900, to: 120, gain: 0.7, attack: 0.003, send: 0.5 });
+    tone(ac, { freq: 110, to: 40, dur: 0.45, at: 0.01, type: "sine", gain: 0.7, send: 0.3 });
+    noise(ac, { dur: 0.6, at: 0.35, filter: "bandpass", freq: 700, to: 300, q: 0.8, gain: 0.12, attack: 0.05, send: 0.9 });
   },
 };
 

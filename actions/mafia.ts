@@ -39,6 +39,8 @@ import {
   pickRandom,
   resolveNight,
   resolveVotes,
+  sniperFate,
+  sniperShotText,
   validateMafiaSettings,
   voteBlast,
   MAFIA_MAGICIAN_ROLES,
@@ -150,6 +152,13 @@ type MissedStep = `missed:${MafiaNightStep}`;
  * تنحفظ ثابتة حتى لو تغيّرت فئته بعدين (الساحر). منها تنبني رسالة المافيا ("رسائل لك بس" وشاشة الليل)،
  * وما توصل لغير المافيا (الجدول مقفول، والحالة الخاصة تبنيها للمافيا بس)
  */
+/**
+ * طلقة القناص: صف واحد للقناص باللعبة كلها (ليلة -2 — تنمسح مع "جولة جديدة"، أما حجوزات المنشئ بليلة -1 فتظل).
+ * الصف الفريد (الغرفة + الليلة + الخطوة + القناص) هو اللي يضمن طلقة وحدة حتى لو وصل طلبين بنفس اللحظة،
+ * و target_id = اللي أطلق عليه: منه تعرف الإعادة إنها نفس الطلقة
+ */
+const SNIPE_NIGHT = -2;
+const SNIPE_STEP = "snipe";
 type LeakStep = `leak:${MafiaRole}`;
 const leakStep = (role: MafiaRole): LeakStep => `leak:${role}`;
 const LEAK_STEPS: LeakStep[] = (Object.keys(MAFIA_ROLES) as MafiaRole[]).map(leakStep);
@@ -165,7 +174,8 @@ type ActionStep =
   | typeof NIGHT_SEEN
   | typeof SLAIN_STEP
   | MissedStep
-  | LeakStep;
+  | LeakStep
+  | typeof SNIPE_STEP;
 
 /**
  * قائد المافيا الفعلي الليلة: القائد بالدور (ترتيب عشوائي ثابت للجولة من بذرتها، وبالمقاعد للغرف القديمة)،
@@ -2001,7 +2011,9 @@ async function endGame(
   admin: Admin,
   room: MafiaRoom,
   winner: MafiaTeam | null,
-  night?: { resolution: NightResolution; secretOf: Map<string, SecretRow> }
+  night?: { resolution: NightResolution; secretOf: Map<string, SecretRow> },
+  /** إعلانات تظل على شاشة النهاية (مثل طلقة القناص اللي حسمت اللعبة) */
+  extra?: { announcements?: MafiaAnnouncement[] }
 ): Promise<void> {
   const secrets = await loadSecrets(admin, room.room_code);
   // الساحر اللي أخذ فئة: فئته متغيّرة بسرّه من لحظة اختياره
@@ -2016,7 +2028,10 @@ async function endGame(
     phase_ends_at: null,
     winner,
     final_roles: finalRoles,
-    announcements: (night?.resolution.announcements ?? []).filter((a) => a.kind === "kill" || a.kind === "bomb"),
+    announcements: [
+      ...(night?.resolution.announcements ?? []).filter((a) => a.kind === "kill" || a.kind === "bomb"),
+      ...(extra?.announcements ?? []),
+    ],
   });
   if (won && night) await applyNight(admin, room, night.resolution, night.secretOf);
   // انتهت بفائز (حتى لو قبل أول صباح): لعبة كاملة، تنحسب
@@ -2512,6 +2527,138 @@ export async function skipMafiaPhase(roomCode: string, seq?: number): Promise<Ac
 const isDayPhase = (room: MafiaRoom) =>
   room.phase === "morning" || room.phase === "discussion" || room.phase === "voting";
 
+/** مراحل الإعلانات اللي تنضاف وسط النهار (تظل لين يبدأ الليل الجاي) */
+const DAY_ANNOUNCE_PHASES: MafiaRoom["phase"][] = ["morning", "discussion", "voting", "vote_result"];
+const sameAnnouncement = (a: MafiaAnnouncement, b: MafiaAnnouncement) =>
+  a.kind === b.kind && a.targetId === b.targetId && a.actorId === b.actorId;
+
+/**
+ * يضيف إعلان وسط النهار (ذبح المنشئ، طلقة القناص) على آخر نسخة من الغرفة، ويتأكد إنه انكتب:
+ * لو كتب جهازين بنفس اللحظة، الكتابة الثانية تمسح إعلان الأولى — فيقرا من جديد ويعيد لين يلقاه (مرة وحدة بس).
+ * يرجّع آخر نسخة للغرفة (أو null لو انحذفت).
+ */
+async function appendDayAnnouncement(admin: Admin, roomCode: string, announcement: MafiaAnnouncement): Promise<MafiaRoom | null> {
+  let latest: MafiaRoom | null = null;
+  for (let i = 0; i < 6; i++) {
+    latest = await loadRoom(admin, roomCode);
+    if (!latest || !DAY_ANNOUNCE_PHASES.includes(latest.phase)) return latest;
+    if ((latest.announcements ?? []).some((a) => sameAnnouncement(a, announcement))) return latest;
+    await admin
+      .from("mafia_rooms")
+      .update({ announcements: [...(latest.announcements ?? []), announcement] })
+      .eq("room_code", roomCode)
+      .eq("phase_seq", latest.phase_seq);
+  }
+  return latest;
+}
+
+/** مات وسط التصويت: صوته والأصوات عليه تنشال، والعداد يتحدّث */
+async function dropVotesOf(admin: Admin, room: MafiaRoom, playerId: string): Promise<void> {
+  await admin
+    .from("mafia_votes")
+    .delete()
+    .eq("room_code", room.room_code)
+    .eq("round", room.night_number)
+    .or(`voter_id.eq.${playerId},target_id.eq.${playerId}`);
+  await syncVoteTally(admin, room);
+}
+
+/**
+ * القناص يطلق وقت النقاش (من الجوال بطلب يتعاد لو ما رد — app/api/mafia/[op]).
+ * السيرفر يتحقق: المرحلة نقاش (seq = رقمها وقت الضغطة)، القناص حي وطلقته ما انستخدمت، والهدف حي ومو هو.
+ * المسكت ما يمنعه. الطبيب ما ينقذ (بالنهار). الجندي ودرعه باقي ينجو وينكشف. المنتقم ما ينفجر.
+ * القناص ينكشف للكل بالإعلان، والهدف يطلع على طول بدون ما تنكشف فئته، والنقاش يكمّل بوقته الباقي.
+ * بعدها الفوز ينفحص على طول (نفس قاعدة التصويت وذبح المنشئ).
+ * الإعادة (الرد الأول ضاع): نفس الطلقة ترجع نجاح وما يتغير شي.
+ */
+export async function shootMafiaSniper(input: {
+  roomCode: string;
+  token: string;
+  targetId: string;
+  seq?: number;
+}): Promise<ActionResult> {
+  const ctx = await requirePlayer(input);
+  if (!ctx.ok) return fail(ctx.error);
+  const { admin, room, player, secret } = ctx;
+  const snipeRow = () =>
+    admin
+      .from("mafia_actions")
+      .select("target_id")
+      .eq("room_code", room.room_code)
+      .eq("night", SNIPE_NIGHT)
+      .eq("step", SNIPE_STEP)
+      .eq("actor_id", player.id)
+      .maybeSingle();
+  // نفس الطلقة انحفظت قبل (الأولى وصلت وضاع ردها، أو المرحلة تغيّرت بعدها): نفس الرد الأول
+  const resentOr = async (error: string): Promise<ActionResult> => {
+    const { data } = await snipeRow();
+    return (data as { target_id: string | null } | null)?.target_id === input.targetId ? { success: true } : fail(error);
+  };
+
+  if (secret.role !== "sniper") return fail("مو دورك.");
+  if (room.phase !== "discussion" || (input.seq !== undefined && input.seq !== room.phase_seq)) {
+    return resentOr("الطلقة وقت النقاش بس.");
+  }
+  if (!player.is_alive) return fail("الموتى ما يطلقون");
+  if (input.targetId === player.id) return fail("ما تقدر تطلق على نفسك.");
+  if (secret.ability_used) return resentOr("استخدمت طلقتك.");
+
+  const { engine } = await loadEngine(admin, room.room_code, room.settings);
+  const target = engine.find((p) => p.id === input.targetId);
+  if (!target || !target.alive) return resentOr("هذا اللاعب مو موجود في اللعبة.");
+
+  // الحجز: طلقة وحدة باللعبة كلها
+  const { error } = await admin
+    .from("mafia_actions")
+    .insert({ room_code: room.room_code, night: SNIPE_NIGHT, step: SNIPE_STEP, actor_id: player.id, target_id: target.id });
+  if (error) {
+    if (error.code === "23505") return resentOr("استخدمت طلقتك.");
+    console.error("shootMafiaSniper error:", error);
+    return fail("تعذّر الإطلاق، حاول مرة ثانية.");
+  }
+  await admin.from("mafia_secrets").update({ ability_used: true }).eq("player_id", player.id);
+
+  const fate = sniperFate(target);
+  if (fate === "shield") {
+    await admin.from("mafia_secrets").update({ soldier_shield_used: true }).eq("player_id", target.id);
+  } else {
+    const { data: killed } = await admin
+      .from("mafia_players")
+      .update({ is_alive: false })
+      .eq("id", target.id)
+      .eq("is_alive", true)
+      .select("id");
+    if (!killed || killed.length === 0) {
+      // طلع بنفس اللحظة (المنشئ ذبحه): الطلقة ترجع للقناص كأنها ما صارت
+      await admin
+        .from("mafia_actions")
+        .delete()
+        .eq("room_code", room.room_code)
+        .eq("night", SNIPE_NIGHT)
+        .eq("step", SNIPE_STEP)
+        .eq("actor_id", player.id);
+      await admin.from("mafia_secrets").update({ ability_used: false }).eq("player_id", player.id);
+      return fail("هذا اللاعب طلع قبل طلقتك — طلقتك ما راحت.");
+    }
+  }
+
+  const announcement: MafiaAnnouncement = {
+    kind: fate === "shield" ? "snipe_shield" : "snipe",
+    emoji: "🎯",
+    text: sniperShotText(player.display_name, target.name, fate),
+    targetId: target.id,
+    actorId: player.id,
+  };
+  const latest = (await appendDayAnnouncement(admin, room.room_code, announcement)) ?? room;
+  if (fate === "killed") {
+    // وصلت والتصويت بدأ بنفس اللحظة: صوته والأصوات عليه تنشال (مثل ذبح المنشئ)
+    if (latest.phase === "voting") await dropVotesOf(admin, latest, target.id);
+    const winner = await currentWinner(admin, room.room_code);
+    if (winner && latest.phase !== "ended") await endGame(admin, latest, winner, undefined, { announcements: [announcement] });
+  }
+  return { success: true };
+}
+
 /** الممنوع من الكلام (المسكت) تكلم: المنشئ يقتله */
 export async function killSilencedMafiaPlayer(roomCode: string, seq?: number): Promise<ActionResult> {
   const ctx = await requireHost(roomCode);
@@ -2589,23 +2736,13 @@ async function hostDayKill(
   }
   if (!killed || killed.length === 0) return { success: true };
 
-  if (room.phase === "voting") {
-    await admin
-      .from("mafia_votes")
-      .delete()
-      .eq("room_code", room.room_code)
-      .eq("round", room.night_number)
-      .or(`voter_id.eq.${target.id},target_id.eq.${target.id}`);
-    await syncVoteTally(admin, room);
-  }
+  if (room.phase === "voting") await dropVotesOf(admin, room, target.id);
 
-  // الإعلانات من آخر نسخة للغرفة (لو انكتب إعلان ثاني بين ما قرينا الغرفة والحين، ما يضيع)
-  const latest = (await loadRoom(admin, room.room_code)) ?? room;
-  const announcements = [...((latest.phase_seq === room.phase_seq ? latest : room).announcements ?? []), announcement];
-  await admin.from("mafia_rooms").update({ announcements }).eq("room_code", room.room_code).eq("phase_seq", room.phase_seq);
+  // الإعلان على آخر نسخة للغرفة، ويتأكد إنه انكتب (لو انكتب إعلان ثاني بنفس اللحظة — طلقة القناص — ما يضيع واحد منهم)
+  const latest = (await appendDayAnnouncement(admin, room.room_code, announcement)) ?? room;
 
   const winner = await currentWinner(admin, room.room_code);
-  if (winner) await endGame(admin, { ...room, announcements }, winner);
+  if (winner && latest.phase !== "ended") await endGame(admin, latest, winner);
   return { success: true };
 }
 

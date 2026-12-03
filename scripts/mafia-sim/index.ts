@@ -19,11 +19,14 @@
  *     من لحظة ما تنكتب (0019)، والأصوات قبل نهاية الوقت الكامل بثانية تنقبل. ونفس الجولات على قاعدة بدون 0019:
  *     لازم القسم يكشف المشكلة (مراحل توصل ناقصة وأصوات تنرفض) — وإلا الفحص ما يفحص شي.
  *  7) الفئات الجديدة: سيناريوهات موجّهة للعميل (التسريب بالليالي الفردية يوصل المافيا بنفس اللحظة وبس،
- *     يموت بعد ما يسرّب، المحقق والصحفي، ما وصلته الشاشة، النظام يختار عنه، والمدينة تفوز وهو حي).
+ *     يموت بعد ما يسرّب، المحقق والصحفي، ما وصلته الشاشة، النظام يختار عنه، والمدينة تفوز وهو حي)،
+ *     وللقناص (الطلقة تحسم الفوز على طول بالطرفين، الطبيب حي يمنع التعادل، الجندي يصدها، المنتقم ما ينفجر،
+ *     المسكت ما يمنعه، الطبيب ما ينقذ، والطلقات المرفوضة: مو قناص، نفسه، ميت، طلقة ثانية، برا النقاش).
  */
 import { MAFIA_CONFIG, MAFIA_OPTIONAL_ROLES } from "@/constants/mafia";
 import { mafiaLeaderId, mafiaMaxMafia, validateMafiaSettings } from "@/lib/game/mafia-engine";
 import type { MafiaOptionalRole, MafiaRole, MafiaSettings } from "@/types";
+import * as mafia from "@/actions/mafia";
 import { CALM, MESSY, MafiaSim, ROLE_LABELS, clock, installClock, randomUUID, seededRandom, type GameResult, type Scenario, type Truth } from "./sim";
 import { deckFairness, fmtSeats, leaderFairness } from "./fairness";
 
@@ -59,6 +62,7 @@ type Agg = {
   leadMoves: number;
   magician: { games: number; offered: number; picked: Record<string, number>; actedSameNight: number; diedSameNight: number; missed: number; declined: number; announced: number };
   agent: { games: number; leaks: number; sameMoment: number; mafiaSaw: number; died: number; killedByMafia: number };
+  sniper: { games: number; shots: number; killed: number; shielded: number; wins: number; secondRejected: number };
   dbOps: number;
 };
 const newAgg = (): Agg => ({
@@ -72,6 +76,7 @@ const newAgg = (): Agg => ({
   leadMoves: 0,
   magician: { games: 0, offered: 0, picked: {}, actedSameNight: 0, diedSameNight: 0, missed: 0, declined: 0, announced: 0 },
   agent: { games: 0, leaks: 0, sameMoment: 0, mafiaSaw: 0, died: 0, killedByMafia: 0 },
+  sniper: { games: 0, shots: 0, killed: 0, shielded: 0, wins: 0, secondRejected: 0 },
   dbOps: 0,
 });
 function add(agg: Agg, r: GameResult) {
@@ -107,6 +112,15 @@ function add(agg: Agg, r: GameResult) {
     a.mafiaSaw += r.agent.mafiaSaw;
     if (r.agent.died) a.died++;
     if (r.agent.killedByMafia) a.killedByMafia++;
+  }
+  if (r.sniper) {
+    const s = agg.sniper;
+    s.games++;
+    s.shots += r.sniper.shots;
+    s.killed += r.sniper.killed;
+    s.shielded += r.sniper.shielded;
+    s.wins += r.sniper.wins;
+    s.secondRejected += r.sniper.secondRejected;
   }
 }
 
@@ -250,6 +264,8 @@ async function main() {
       }
     }
     console.log(`تركيبات: ${configs} | فائز: ${JSON.stringify(sweep.winners)} | معدل الليالي ${(sweep.nights / sweep.games).toFixed(1)} | معدل عمليات القاعدة للجولة ${Math.round(sweep.dbOps / sweep.games)}`);
+    if (sweep.agent.games) console.log(`العميل بـ ${sweep.agent.games} جولة: سرّب ${sweep.agent.leaks} مرة، المافيا شافوه بنفس اللحظة ${sweep.agent.sameMoment}`);
+    if (sweep.sniper.games) console.log(`القناص بـ ${sweep.sniper.games} جولة: أطلق ${sweep.sniper.shots}، طلّع ${sweep.sniper.killed}، صدها الجندي ${sweep.sniper.shielded}، حسمت ${sweep.sniper.wins}`);
     if (sweep.hangs.length) fail(`تعليق في ${sweep.hangs.length} تركيبة:\n  ` + sweep.hangs.slice(0, 10).join("\n  "));
     else ok("ما فيه تعليق في أي تركيبة");
     if (sweep.winners.none) fail(`${sweep.winners.none} جولة ما انتهت بفائز`);
@@ -289,6 +305,10 @@ async function main() {
       if (agg.agent.games) {
         const a = agg.agent;
         console.log(`   العميل: سرّب ${a.leaks} مرة، المافيا شافوه بنفس اللحظة ${a.sameMoment}، وبشاشاتهم بالليل ${a.mafiaSaw} مرة، مات ${a.died}، ذبحوه المافيا ${a.killedByMafia}`);
+      }
+      if (agg.sniper.games) {
+        const s = agg.sniper;
+        console.log(`   القناص: أطلق ${s.shots} مرة بـ ${s.games} جولة، طلّع ${s.killed}، صدها الجندي ${s.shielded}، حسمت اللعبة ${s.wins}، طلقة ثانية انرفضت ${s.secondRejected}`);
       }
       if (agg.hangs.length) fail(`تعليق ${agg.hangs.length}:\n  ` + agg.hangs.slice(0, 5).join("\n  "));
       if (agg.winners.none) fail(`${agg.winners.none} جولة بدون فائز`);
@@ -349,6 +369,7 @@ async function main() {
     // ---------------------------------------------------------------
     console.log("\n# 7) الفئات الجديدة: سيناريوهات موجّهة");
     await agentScenarios();
+    await sniperScenarios();
   }
 
   console.log(`\n${failed ? "فيه فشل — راجع الأسطر FAIL فوق" : "كل الفحوص نجحت"} (${((performance.now() - t0) / 1000).toFixed(0)} ثانية)`);
@@ -901,6 +922,246 @@ async function agentScenarios() {
         }
       );
       report(name, problem, `فائز=${r.winner} ليالي=${r.nights}`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------
+// القناص
+// ---------------------------------------------------------------------
+
+async function sniperScenarios() {
+  for (const mode of ["hype", "fast"] as const) {
+    const morningOf = (r: GameResult, n: number) => r.mornings.find((m) => m.night === n);
+    const announcementsAt = (sim: MafiaSim, code: string) => sim.room(code).announcements ?? [];
+
+    // 1) يطلق على آخر مافيا بأول نقاش: المدينة تفوز على طول (بدون تصويت)
+    {
+      const name = `${mode}: القناص يطلق على آخر مافيا — المدينة تفوز على طول`;
+      const { r, problem } = await scenarioGame(
+        { maxPlayers: 9, mafiaCount: 1, optionalRoles: ["sniper"], mode },
+        {
+          name,
+          pick: ({ step, options, roles, alive }) => (step === "mafia" ? killAvoiding(options, roles, [byRole(roles, "sniper", alive)]) : undefined),
+          snipe: (p, night, roles, alive) => alive.find((x) => roles[x.id] === "mafia")?.id ?? null,
+          vote: () => null,
+        },
+        (r, sim, code) => {
+          if (r.winner !== "town") return `الفائز ${r.winner}`;
+          if (r.sniper!.wins !== 1) return "الطلقة ما حسمت";
+          if (sim.db.rows("mafia_votes").some((x) => x.room_code === code)) return "صار تصويت بعد الطلقة";
+          if (!announcementsAt(sim, code).some((a) => a.kind === "snipe")) return "إعلان الطلقة مو على شاشة النهاية";
+          return null;
+        }
+      );
+      report(name, problem, `فائز=${r.winner} ليالي=${r.nights} طلقات=${r.sniper?.shots}`);
+    }
+
+    // 2) يطلق على مواطن: يطلع، والنقاش يكمّل، والميت ما يصوّت
+    {
+      const name = `${mode}: القناص يطلق على مواطن — يطلع والنقاش يكمّل والميت ما يصوّت`;
+      let victim: string | undefined;
+      const { r, problem } = await scenarioGame(
+        { maxPlayers: 9, mafiaCount: 2, optionalRoles: ["sniper"], mode },
+        {
+          name,
+          pick: ({ step, options, roles, alive }) => (step === "mafia" ? killAvoiding(options, roles, [byRole(roles, "sniper", alive)]) : undefined),
+          snipe: (p, night, roles, alive) => {
+            if (night !== 1) return null;
+            victim = alive.find((x) => roles[x.id] === "citizen")?.id;
+            return victim ?? null;
+          },
+          vote: () => null,
+        },
+        (r, sim, code) => {
+          if (!victim) return "ما فيه مواطن";
+          if (sim.aliveIds(code).has(victim)) return "المواطن ما طلع";
+          if (sim.db.rows("mafia_votes").some((x) => x.room_code === code && x.voter_id === victim)) return "الميت صوّت";
+          if (r.nights < 2) return "اللعبة ما كمّلت بعد الطلقة";
+          return null;
+        }
+      );
+      report(name, problem, `ليالي=${r.nights} فائز=${r.winner} طلّع=${r.sniper?.killed}`);
+    }
+
+    // 3) الطلقة توصّل المافيا للتعادل والطبيب ميت: المافيا تفوز على طول
+    {
+      const name = `${mode}: الطلقة توصّل التعادل والطبيب ميت — المافيا تفوز على طول`;
+      const { r, problem } = await scenarioGame(
+        { maxPlayers: 7, mafiaCount: 2, optionalRoles: ["sniper"], mode },
+        {
+          name,
+          pick: ({ step, options, roles, alive, night }) => {
+            if (step === "mafia") return night === 1 ? byRole(roles, "doctor", alive) : options.find((o) => roles[o.id] === "citizen")?.id;
+            if (step === "doctor") return options.find((o) => roles[o.id] === "mafia")?.id;
+            return undefined;
+          },
+          snipe: (p, night, roles, alive) => (night === 2 ? alive.find((x) => roles[x.id] === "citizen")?.id ?? null : null),
+          vote: () => null,
+        },
+        (r) => (r.winner !== "mafia" ? `الفائز ${r.winner}` : r.sniper!.wins !== 1 ? "الطلقة ما حسمت" : null)
+      );
+      report(name, problem, `فائز=${r.winner} ليالي=${r.nights} حسمت=${r.sniper?.wins}`);
+    }
+
+    // 4) نفس التعادل والطبيب حي: اللعب يكمّل
+    {
+      const name = `${mode}: الطلقة توصّل التعادل والطبيب حي — اللعب يكمّل`;
+      const { r, problem } = await scenarioGame(
+        { maxPlayers: 7, mafiaCount: 2, optionalRoles: ["sniper"], mode },
+        {
+          name,
+          pick: ({ step, options, roles }) => {
+            if (step === "mafia") return options.find((o) => roles[o.id] === "citizen")?.id;
+            if (step === "doctor") return options.find((o) => roles[o.id] === "mafia")?.id;
+            return undefined;
+          },
+          snipe: (p, night, roles, alive) => (night === 2 ? alive.find((x) => roles[x.id] === "detective")?.id ?? null : null),
+          vote: () => null,
+        },
+        (r) => (r.sniper!.shots !== 1 ? "ما أطلق" : r.sniper!.wins ? "الطلقة حسمت والطبيب حي" : r.nights < 3 ? "اللعبة ما كمّلت" : null)
+      );
+      report(name, problem, `فائز=${r.winner} ليالي=${r.nights}`);
+    }
+
+    // 5) يطلق على الجندي ودرعه باقي: ينجو وينكشف ويروح درعه، والذبح بعدها يطلّعه
+    {
+      const name = `${mode}: القناص يطلق على الجندي ودرعه باقي`;
+      let soldier: string | undefined;
+      const { r, problem } = await scenarioGame(
+        { maxPlayers: 9, mafiaCount: 2, optionalRoles: ["sniper", "soldier"], mode },
+        {
+          name,
+          pick: ({ step, options, roles, alive, night }) => {
+            soldier ??= byRole(roles, "soldier");
+            if (step === "mafia") return night === 2 && soldier && options.some((o) => o.id === soldier) ? soldier : killAvoiding(options, roles, [soldier, byRole(roles, "sniper", alive)]);
+            if (step === "doctor") return options.find((o) => o.id !== soldier)?.id;
+            return undefined;
+          },
+          snipe: (p, night, roles) => (night === 1 ? byRole(roles, "soldier") ?? null : null),
+          vote: () => null,
+        },
+        (r) => {
+          if (r.sniper!.shielded !== 1) return "الجندي ما صدها";
+          const m2 = morningOf(r, 2);
+          if (m2 && !m2.kinds.some((k, i) => k === "kill" && m2.targets[i] === soldier)) return `الجندي ما مات بالذبح بعد ما راح درعه: ${JSON.stringify(m2.texts)}`;
+          return null;
+        }
+      );
+      report(name, problem, `صدها=${r.sniper?.shielded} صباح 2: ${morningOf(r, 2)?.kinds.join("،")}`);
+    }
+
+    // 6) يطلق على المنتقم: يطلع وما ينفجر
+    {
+      const name = `${mode}: القناص يطلق على المنتقم — ما ينفجر`;
+      let avengerTarget: string | null = null;
+      const { r, problem } = await scenarioGame(
+        { maxPlayers: 9, mafiaCount: 2, optionalRoles: ["sniper", "suicide"], mode },
+        {
+          name,
+          pick: ({ step, options, roles, alive }) => {
+            if (step === "suicide") return (avengerTarget = options.find((o) => roles[o.id] === "citizen")?.id ?? options[0]?.id ?? null);
+            if (step === "mafia") return killAvoiding(options, roles, [byRole(roles, "suicide", alive), byRole(roles, "sniper", alive), avengerTarget ?? undefined]);
+            return undefined;
+          },
+          snipe: (p, night, roles) => (night === 1 ? byRole(roles, "suicide") ?? null : null),
+          vote: () => null,
+        },
+        (r, sim, code) => {
+          const avenger = byRole(sim.originalRoles(code), "suicide");
+          if (!avenger || sim.aliveIds(code).has(avenger)) return "المنتقم ما طلع";
+          if (r.mornings.some((m) => m.kinds.includes("bomb"))) return "انفجر";
+          return r.sniper!.killed === 1 ? null : "الطلقة ما طلّعته";
+        }
+      );
+      report(name, problem, `طلّع=${r.sniper?.killed} ليالي=${r.nights}`);
+    }
+
+    // 7) المسكت سكّت القناص: يقدر يطلق عادي
+    {
+      const name = `${mode}: المسكت سكّت القناص — يقدر يطلق`;
+      const { r, problem } = await scenarioGame(
+        { maxPlayers: 9, mafiaCount: 2, optionalRoles: ["sniper", "silencer"], mode },
+        {
+          name,
+          pick: ({ step, options, roles, alive, night }) => {
+            // ليلة 1 بس (ما يقدر يسكّت نفس الشخص ليلتين ورا بعض)
+            if (step === "silencer" && night === 1) return byRole(roles, "sniper", alive);
+            if (step === "mafia") return killAvoiding(options, roles, [byRole(roles, "sniper", alive)]);
+            return undefined;
+          },
+          snipe: (p, night, roles, alive) => (night === 1 ? alive.find((x) => roles[x.id] === "citizen")?.id ?? null : null),
+          vote: () => null,
+        },
+        (r) => {
+          const silenced = morningOf(r, 1)?.kinds.includes("silence");
+          return !silenced ? "ما انسكّت" : r.sniper!.shots !== 1 ? "ما قدر يطلق" : null;
+        }
+      );
+      report(name, problem, `أطلق=${r.sniper?.shots}`);
+    }
+
+    // 8) الطبيب حمى الهدف الليلة اللي قبل: الطلقة تطلّعه (الحماية للذبح بالليل بس)
+    {
+      const name = `${mode}: الطبيب حمى الهدف بالليل — الطلقة تطلّعه`;
+      let protectedId: string | undefined;
+      const { r, problem } = await scenarioGame(
+        { maxPlayers: 9, mafiaCount: 2, optionalRoles: ["sniper"], mode },
+        {
+          name,
+          pick: ({ step, options, roles, alive, night }) => {
+            if (step === "doctor" && night === 1) return (protectedId = options.find((o) => roles[o.id] === "citizen")?.id);
+            if (step === "mafia") return killAvoiding(options, roles, [byRole(roles, "sniper", alive), protectedId]);
+            return undefined;
+          },
+          snipe: (p, night) => (night === 1 ? protectedId ?? null : null),
+          vote: () => null,
+        },
+        (r, sim, code) => (!protectedId ? "ما حمى" : sim.aliveIds(code).has(protectedId) ? "نجا من الطلقة" : null)
+      );
+      report(name, problem, `طلّع=${r.sniper?.killed}`);
+    }
+
+    // 9) طلقات مرفوضة وما تغيّر شي: لاعب مو قناص، على نفسه، على ميت، برا النقاش (الليل والتصويت)، وطلقة ثانية
+    {
+      const name = `${mode}: طلقات مرفوضة`;
+      const rejected: string[] = [];
+      const accepted: string[] = [];
+      const tryShot = async (h: { code: string; players: Truth[]; sim: MafiaSim; seq: number }, who: "sniper" | "other", target: "self" | "dead" | "alive", label: string) => {
+        const roles = h.sim.roles(h.code);
+        const alive = h.sim.aliveIds(h.code);
+        const sniper = h.players.find((p) => roles[p.id] === "sniper")!;
+        const other = h.players.find((p) => roles[p.id] === "citizen" && alive.has(p.id));
+        const shooter = who === "sniper" ? sniper : other;
+        const dead = h.players.find((p) => !alive.has(p.id));
+        const t = target === "self" ? shooter : target === "dead" ? dead : h.players.find((p) => alive.has(p.id) && p.id !== shooter?.id);
+        if (!shooter || !t) return;
+        const deadBefore = alive.size;
+        const res = await mafia.shootMafiaSniper({ roomCode: h.code, token: shooter.token, targetId: t.id, seq: h.seq });
+        (res.success ? accepted : rejected).push(`${label}${res.success ? "" : `: ${res.error}`}`);
+        if (h.sim.aliveIds(h.code).size !== deadBefore) accepted.push(`${label} غيّرت مين حي`);
+      };
+      const { problem } = await scenarioGame(
+        { maxPlayers: 9, mafiaCount: 2, optionalRoles: ["sniper"], mode },
+        {
+          name,
+          pick: ({ step, options, roles, alive }) => (step === "mafia" ? killAvoiding(options, roles, [byRole(roles, "sniper", alive)]) : undefined),
+          snipe: (p, night, roles, alive) => (night === 2 ? alive.find((x) => roles[x.id] === "citizen")?.id ?? null : null),
+          vote: () => null,
+          onPhase: async (phase, h) => {
+            if (phase === "night_act" && h.night === 1) await tryShot(h, "sniper", "alive", "بالليل");
+            if (phase === "voting" && h.night === 1) await tryShot(h, "sniper", "alive", "وقت التصويت");
+            if (phase === "discussion" && h.night === 1) {
+              await tryShot(h, "other", "alive", "لاعب مو قناص");
+              await tryShot(h, "sniper", "self", "على نفسه");
+              await tryShot(h, "sniper", "dead", "على ميت");
+            }
+            if (phase === "discussion" && h.night === 3) await tryShot(h, "sniper", "alive", "طلقة ثانية");
+          },
+        },
+        (r) => (accepted.length ? `انقبلت: ${accepted.join("، ")}` : rejected.length < 5 ? `انجربت ${rejected.length} بس` : r.sniper!.shots !== 1 ? "الطلقة الأصلية ما انقبلت" : null)
+      );
+      report(name, problem, `انرفضت ${rejected.length}: ${rejected.join(" | ")}`);
     }
   }
 }

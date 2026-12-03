@@ -99,7 +99,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type MafiaApiResult<T> = { success: true; data?: T } | { success: false; error: string; network?: true };
 
-type MafiaPlayerOp = "view" | "seen" | "got" | "advance" | "lead" | "act" | "decoy" | "vote" | "sheikh" | "rename";
+type MafiaPlayerOp = "view" | "seen" | "got" | "advance" | "lead" | "act" | "decoy" | "vote" | "sheikh" | "rename" | "shoot";
 /** أزرار المنشئ: بحسابه المسجّل (مو مفتاح اللاعب) */
 type MafiaHostOp =
   | "host-ping"
@@ -1085,6 +1085,27 @@ export function useMafiaGame(
     return () => clearTimeout(t);
   }, [serverSheikhLed, viewPhaseSeq, flushSheikh]);
 
+  /**
+   * القناص يطلق وقت النقاش (بعد ما يختار الهدف ويأكد): طلب يتعاد لو ما رد — السيرفر يحسبها طلقة وحدة،
+   * والإعادة ترجع نفس الرد. ومعها رقم مرحلة النقاش: لو خلص النقاش قبل ما توصل، السيرفر يرفضها.
+   * بعدها نجيب الحالة (طلقته راحت؟) والغرفة (الإعلان ومين طلع) على طول.
+   */
+  const shoot = useCallback(
+    async (targetId: string) => {
+      if (phaseSeq === undefined) return false;
+      const seqAt = phaseSeq;
+      const res = await run(
+        async () =>
+          (await sendRetry("shoot", { roomCode, token, seq: seqAt, targetId }, seqAt, PRESS_OFFLINE_ERROR)) ??
+          // النقاش خلص والطلب ما رد: يا وصلت (تبان بالحالة)، يا ما عاد لها وقت — بدون رسالة خطأ
+          ({ success: true } as const)
+      );
+      await Promise.all([fetchView(), fetchPublic()]);
+      return Boolean(res?.success);
+    },
+    [run, roomCode, token, phaseSeq, sendRetry, fetchView, fetchPublic]
+  );
+
   /** تغيير الاسم بغرفة الانتظار: طلب يتعاد لو ما رد (نفس الاسم مرة ثانية ما يغيّر شي) */
   const rename = useCallback(
     async (displayName: string) => {
@@ -1301,6 +1322,27 @@ export function useMafiaGame(
     cueMafia("horror", mine ? (lastHushedCheat ? "victim_cheat" : "victim_hushed") : "hushed");
   }, [hushedCount, lastHushedId, lastHushedCheat]);
 
+  // القناص أطلق: صوت الطلقة عند الكل، والحركة الخاصة على جوال اللي انضرب. نجا الجندي: بعدها صوت الدرع
+  const shotsSeen = useRef<number | null>(null);
+  const shots = (room?.announcements ?? []).filter((a) => a.kind === "snipe" || a.kind === "snipe_shield");
+  const shotCount = shots.length;
+  const lastShot = shots[shotCount - 1];
+  const lastShotTarget = lastShot?.targetId;
+  const lastShotShield = lastShot?.kind === "snipe_shield";
+  useEffect(() => {
+    const first = shotsSeen.current === null;
+    const grew = !first && shotCount > (shotsSeen.current ?? 0);
+    shotsSeen.current = shotCount;
+    if (!grew) return;
+    const mine = Boolean(lastShotTarget && lastShotTarget === meIdRef.current);
+    if (lastShotShield) {
+      cueMafia("shot", "snipe");
+      const t = setTimeout(() => cueMafia("shield", "shield"), 700);
+      return () => clearTimeout(t);
+    }
+    cueMafia("shot", mine ? "victim_snipe" : "snipe");
+  }, [shotCount, lastShotTarget, lastShotShield]);
+
   return {
     roomCode,
     room,
@@ -1338,6 +1380,7 @@ export function useMafiaGame(
     chooseSheikh,
     rename,
     vote,
+    shoot,
     host,
     refresh: fetchView,
   };

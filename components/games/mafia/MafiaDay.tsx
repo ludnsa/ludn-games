@@ -19,6 +19,8 @@ import {
   ListChecks,
   Hand,
   Check,
+  Crosshair,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { MAFIA_SKIP_KEY, blastText, isSecretVote } from "@/lib/game/mafia-engine";
@@ -34,7 +36,7 @@ import {
 } from "./MafiaParts";
 import { MAFIA_CONFIG, mafiaCardSrc } from "@/constants/mafia";
 import type { MafiaAnnouncement, MafiaRoom } from "@/types";
-import { BTN_GOLD, H_CARD, H_PROMPT, INFO, INSET, LABEL, NOTE } from "./mafiaUi";
+import { BTN_DANGER, BTN_GOLD, BTN_SOFT, H_CARD, H_PROMPT, INFO, INSET, LABEL, NOTE } from "./mafiaUi";
 
 /** أسماء اللي صوّتوا على هدف معيّن (لاعب أو "skip"). التصويت السري: ولا اسم */
 function votersOf(room: MafiaRoom, key: string, nameOf: (id: string) => string): string[] {
@@ -165,13 +167,96 @@ function SheikhRule({ ctx, rule }: { ctx: MafiaGameCtx; rule: MafiaAnnouncement 
 }
 
 const isSheikhRule = (a: MafiaAnnouncement) => a.kind === "sheikh_open" || a.kind === "sheikh_led";
+/** طلقة القناص: تطلع ببطاقة لحالها فوق (مو مع نتائج الليل) */
+export const isSnipe = (a: MafiaAnnouncement) => a.kind === "snipe" || a.kind === "snipe_shield";
+
+/** إعلان الطلقة للكل: القناص انكشف، ومين طلع (أو الجندي نجا) */
+export function SnipeCard({ shot }: { shot: MafiaAnnouncement }) {
+  const shield = shot.kind === "snipe_shield";
+  return (
+    <div
+      role="alert"
+      className={`flex items-center gap-3 p-3 rounded-[22px] border animate-in zoom-in-95 duration-300 ${
+        shield ? "bg-lime-950/70 border-lime-600/70" : "bg-rose-950/75 border-rose-600/70"
+      }`}
+    >
+      <RoleIcon role="sniper" className="w-14 h-14" />
+      {shield && <RoleIcon role="soldier" className="w-11 h-11 -ms-5" />}
+      <p className="flex-1 min-w-0 text-[16px] font-black leading-snug break-words">{shot.text}</p>
+    </div>
+  );
+}
+
+/**
+ * القناص بس (حي وطلقته باقية): زر "🎯 أطلق" وقت النقاش، وبعده يختار الهدف ويأكد. الزر ما يطلع لأي أحد ثاني
+ * (الحالة الخاصة توصل فئته له بس)، وتحت الشاشة بشكل هادي عشان ما يلفت نظر اللي جنبه.
+ */
+function SniperPanel({ ctx }: { ctx: MafiaGameCtx }) {
+  const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState<string | null>(null);
+  const options = ctx.alivePlayers.filter((p) => p.id !== ctx.me?.id).map((p) => ({ id: p.id, name: p.display_name }));
+  const targetName = options.find((o) => o.id === target)?.name;
+  // الهدف مات قبل التأكيد (أو انطرد): نرجع للقائمة
+  if (target && !targetName) setTarget(null);
+  const close = () => {
+    setOpen(false);
+    setTarget(null);
+  };
+  if (!open) {
+    return (
+      <button type="button" disabled={ctx.busy} onClick={() => setOpen(true)} className={`${BTN_SOFT} w-full`}>
+        <Crosshair size={18} /> 🎯 أطلق
+      </button>
+    );
+  }
+  return (
+    <Panel className="border-rose-600/50">
+      <div className="flex items-center gap-2 mb-2">
+        <RoleIcon role="sniper" className="w-9 h-9" />
+        <h3 className="flex-1 text-[15px] font-black">{target ? "متأكد؟" : "على مين تطلق؟"}</h3>
+        <button type="button" onClick={close} aria-label="إلغاء" className="w-9 h-9 rounded-xl flex items-center justify-center hover:bg-white/10">
+          <X size={18} />
+        </button>
+      </div>
+      {!target ? (
+        <>
+          <PlayerPicker options={options} selectedId={null} disabled={ctx.busy} onPick={(id) => setTarget(id)} accent="red" />
+          <p className={`${NOTE} mt-2.5`}>طلقة وحدة في اللعبة كلها — اللي تضربه يطلع على طول، وأنت تنكشف للكل</p>
+        </>
+      ) : (
+        <div className="grid gap-2">
+          <p className="text-[15px] font-bold leading-relaxed">
+            بتطلق على <span className="font-black text-rose-200">{targetName}</span>، والكل بيعرف إنك القناص.
+          </p>
+          <button
+            type="button"
+            disabled={ctx.busy}
+            onClick={async () => {
+              const ok = await ctx.shoot(target);
+              if (ok) close();
+            }}
+            className={BTN_DANGER}
+          >
+            {ctx.busy ? <Loader2 className="animate-spin" size={20} /> : <Crosshair size={20} />}
+            أطلق على {targetName}
+          </button>
+          <button type="button" disabled={ctx.busy} onClick={() => setTarget(null)} className={`${BTN_SOFT} w-full`}>
+            رجوع
+          </button>
+        </div>
+      )}
+    </Panel>
+  );
+}
 
 export function MafiaDiscussion({ ctx }: { ctx: MafiaGameCtx }) {
   const { alivePlayers, players, isHost, host, busy, secondsLeft, room } = ctx;
   const dead = players.filter((p) => !p.is_alive);
   const all = room?.announcements ?? [];
   const sheikhRule = all.find(isSheikhRule);
-  const results = all.filter((a) => !isSheikhRule(a));
+  const shots = all.filter(isSnipe);
+  const results = all.filter((a) => !isSheikhRule(a) && !isSnipe(a));
+  const canShoot = ctx.me?.role === "sniper" && ctx.me.alive && !ctx.me.abilityUsed;
   return (
     <div className="flex flex-col gap-3">
       {/* العنوان والعداد بسطر واحد بدل مربع كبير */}
@@ -193,6 +278,11 @@ export function MafiaDiscussion({ ctx }: { ctx: MafiaGameCtx }) {
             : "نقاش مفتوح — التصويت يبدأ لما يضغط المنشئ"}
         </p>
       </Panel>
+
+      {/* طلقة القناص: فوق كل شي، للكل */}
+      {shots.map((s, i) => (
+        <SnipeCard key={i} shot={s} />
+      ))}
 
       {sheikhRule && <SheikhRule ctx={ctx} rule={sheikhRule} />}
 
@@ -250,6 +340,8 @@ export function MafiaDiscussion({ ctx }: { ctx: MafiaGameCtx }) {
           <FastForward size={20} /> {secondsLeft === null ? "ابدأ التصويت" : "إنهاء النقاش والتصويت الحين"}
         </button>
       )}
+
+      {canShoot && <SniperPanel ctx={ctx} />}
     </div>
   );
 }

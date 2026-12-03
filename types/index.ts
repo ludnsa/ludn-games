@@ -240,7 +240,11 @@ export type MafiaAnnouncementKind =
   | "sheikh_open"
   | "sheikh_led"
   /** العميل: بصباح كل ليلة فردية "العميل سرّب معلومة للمافيا" (بدون اسم ولا فئة) */
-  | "agent_leak";
+  | "agent_leak"
+  /** القناص أطلق وقت النقاش (ينضاف وسط النهار): targetId = اللي انضرب وطلع، و actorId = القناص (انكشف) */
+  | "snipe"
+  /** القناص أطلق على الجندي ودرعه باقي: نجا وراح درعه، وانكشف إنه الجندي */
+  | "snipe_shield";
 
 export interface MafiaAnnouncement {
   kind: MafiaAnnouncementKind;
@@ -248,6 +252,8 @@ export interface MafiaAnnouncement {
   text: string;
   /** اللاعب اللي مات في هذا الإعلان (ذبح/انفجار) — جهازه يعرض حركة خاصة */
   targetId?: string;
+  /** القناص: اللي أطلق (ينكشف للكل مع إعلانه) */
+  actorId?: string;
 }
 
 export interface MafiaVoteResult {

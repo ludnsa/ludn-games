@@ -42,7 +42,11 @@ export type MafiaFxKind =
   /** على شاشة الممنوع اللي انقتل بس */
   | "victim_hushed"
   /** على شاشة الغشاش اللي ذبحه المنشئ بس */
-  | "victim_cheat";
+  | "victim_cheat"
+  /** طلقة القناص: وميض أبيض + ظلام الأطراف */
+  | "snipe"
+  /** على شاشة اللي انضرب بالقناص بس */
+  | "victim_snipe";
 
 export interface MafiaFxEvent {
   id: number;
