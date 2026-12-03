@@ -20,15 +20,18 @@ import {
   canActOnStep,
   checkWinner,
   countVotes,
+  detectiveVerdict,
   fastNightStep,
   groupVoters,
   isFastMafia,
   isSecretVote,
   mafiaDeadline,
+  mafiaCanPassStep,
   mafiaLeaderId,
   mafiaNightShortcut,
   mafiaNightSteps,
   mafiaStandIn,
+  mafiaStepsTonight,
   magicianCardTargets,
   magicianSwitchPatch,
   pickRandom,
@@ -791,7 +794,7 @@ export async function getMafiaMyView(input: {
         .eq("actor_id", player.id)
         .maybeSingle();
       const target = inv?.target_id ? engine.find((p) => p.id === inv.target_id) : undefined;
-      if (target) view.detectiveResult = { targetName: target.name, isMafia: target.role === "mafia" };
+      if (target) view.detectiveResult = investigation(target);
     }
 
     if (role === "mafia") {
@@ -854,7 +857,7 @@ async function buildTask(
 
   // مافيا مو قائد الليلة: ما عنده مهمة — يجاوب سؤال التمويه مثل الكل
   const leaderId = await nightLeaderId(admin, room, engine);
-  if (!canActOnStep(me, step, leaderId, engine)) return null;
+  if (!canActOnStep(me, step, leaderId, engine, room.night_number)) return null;
 
   const targets = allowedTargets(me, step, engine);
   const options = targets.map((p) => ({
@@ -904,7 +907,7 @@ async function applyMagicianSwitch(admin: Admin, playerId: string, role: MafiaRo
 type DetectiveResult = { targetName: string; isMafia: boolean };
 type NightActResult = ActionResult<{ detectiveResult: DetectiveResult | null }>;
 const investigation = (p: EnginePlayer | undefined): DetectiveResult | null =>
-  p ? { targetName: p.name, isMafia: p.role === "mafia" } : null;
+  p ? { targetName: p.name, isMafia: detectiveVerdict(p.role) === "mafia" } : null;
 
 /** اختياري المسجّل الليلة بدور معيّن (null = ما فيه) */
 async function myNightRow(admin: Admin, room: MafiaRoom, playerId: string, step: MafiaNightStep): Promise<{ target_id: string | null } | null> {
@@ -1053,8 +1056,8 @@ export async function submitMafiaNightAction(input: {
 
   const leaderId = await nightLeaderId(admin, room, engine);
   // النمط السريع: الكل بنفس الوقت — دور كل واحد حسب فئته
-  const step = fast ? fastNightStep(me, leaderId, engine) : room.night_step;
-  if (!step || !canActOnStep(me, step, leaderId, engine)) return resentOr("مو دورك الحين.");
+  const step = fast ? fastNightStep(me, leaderId, engine, room.night_number) : room.night_step;
+  if (!step || !canActOnStep(me, step, leaderId, engine, room.night_number)) return resentOr("مو دورك الحين.");
 
   let target: EnginePlayer | undefined;
   // السريع، الساحر: البطاقة والشخص بطلب واحد — نتحقق من الاثنين قبل ما نكتب أي شي
@@ -1071,7 +1074,7 @@ export async function submitMafiaNightAction(input: {
     }
     target = vacancy;
   } else if (input.targetId === null) {
-    if (step !== "magician" && step !== "journalist") return fail("لازم تختار لاعب.");
+    if (!mafiaCanPassStep(step)) return fail("لازم تختار لاعب.");
   } else {
     target = allowedTargets(me, step, engine).find((p) => p.id === input.targetId);
     if (!target) return resentOr("ما تقدر تختار هذا اللاعب.");
@@ -1149,7 +1152,7 @@ async function nightProgress(
   const alive = engine.filter((p) => p.alive);
   // اللي سوى فعل الدور خلّص حتى لو فئته تغيّرت بعده (الساحر صار طبيب لحظة اختياره)
   const isDone = (p: EnginePlayer) =>
-    has(p.id, step) || (canActOnStep(p, step, leaderId, engine) ? false : has(p.id, decoyStep(step)));
+    has(p.id, step) || (canActOnStep(p, step, leaderId, engine, room.night_number) ? false : has(p.id, decoyStep(step)));
   const shownDone = (p: EnginePlayer) => isDone(p) || has(p.id, decoyStep(step));
   const waiting = alive.filter((p) => !shownDone(p)).map((p) => p.id);
   return { done: alive.length - waiting.length, total: alive.length, waiting, allDone: alive.every(isDone) };
@@ -1174,7 +1177,7 @@ async function fastNightProgress(
   // صاحب مهمة: خلّص لما يسويها (الساحر اللي صار طبيب: مهمته الحين الطبيب). بدون مهمة: سؤال التمويه،
   // أو إنه الساحر اختار فئة ما لها دور بالليل (الجندي) — اختياره هو مهمته
   const isDone = (p: EnginePlayer) => {
-    const stepNow = fastNightStep(p, leaderId, engine);
+    const stepNow = fastNightStep(p, leaderId, engine, room.night_number);
     return stepNow ? has(p.id, stepNow) : has(p.id, FAST_DECOY) || has(p.id, "magician");
   };
   // نفس nightProgress: القائد الجديد اللي جاوب التمويه ينحسب بالعدد المعروض، والليل ينتظر اختياره
@@ -1229,7 +1232,9 @@ export async function submitMafiaDecoy(input: {
   if (!me || !me.alive) return fail("الموتى ما يختارون");
   const leaderId = await nightLeaderId(admin, room, engine);
   // النمط السريع: اللي عنده مهمة (حسب فئته) يختار منها، مو من سؤال التمويه
-  const hasTask = fast ? fastNightStep(me, leaderId, engine) !== null : canActOnStep(me, step!, leaderId, engine);
+  const hasTask = fast
+    ? fastNightStep(me, leaderId, engine, room.night_number) !== null
+    : canActOnStep(me, step!, leaderId, engine, room.night_number);
   if (hasTask) return fail("اختر من مهمتك.");
   if (!engine.some((p) => p.alive && p.id === input.targetId && p.id !== me.id)) return fail("اختر لاعب ثاني.");
 
@@ -1389,8 +1394,8 @@ export async function ackMafiaNightTask(input: { roomCode: string; token: string
   const me = engine.find((p) => p.id === player.id);
   if (!me || !me.alive) return { success: true };
   const leaderId = await nightLeaderId(admin, room, engine);
-  const step = fast ? fastNightStep(me, leaderId, engine) : room.night_step;
-  const hasTask = Boolean(step && canActOnStep(me, step, leaderId, engine));
+  const step = fast ? fastNightStep(me, leaderId, engine, room.night_number) : room.night_step;
+  const hasTask = Boolean(step && canActOnStep(me, step, leaderId, engine, room.night_number));
   const mark: ActionStep | null = hasTask
     ? gotStep(fast ? null : step)
     : me.role === "mafia" && isMafiaTurn(room, fast)
@@ -1633,7 +1638,7 @@ function enterNight(room: MafiaRoom, night: number, firstStep?: MafiaNightStep):
   const fast = isFastMafia(room.settings);
   return {
     phase: "night_act",
-    night_step: fast ? null : firstStep ?? mafiaNightSteps(room.settings)[0],
+    night_step: fast ? null : firstStep ?? mafiaStepsTonight(room.settings, night)[0],
     night_number: night,
     // الحماسي: أدوار الليل بدون مؤقت، تمشي لما الكل يختارون. السريع: تمشي لما الكل يختارون أو يخلص المؤقت.
     // السريع يبدأ بمهلة الانتظار + المؤقت، وأول ما توصل شاشة الليل لكل الجوالات يبدأ المؤقت (armFastNightIfReady)
@@ -1739,7 +1744,7 @@ async function runTransition(admin: Admin, room: MafiaRoom): Promise<void> {
       if (room.night_step) await fillMissingActions(admin, room, room.night_step);
       // النمط السريع: نفس الشي لكل الأدوار مرة وحدة
       else if (isFastMafia(room.settings)) {
-        await Promise.all(mafiaNightSteps(room.settings).map((step) => fillMissingActions(admin, room, step)));
+        await Promise.all(mafiaStepsTonight(room.settings, room.night_number).map((step) => fillMissingActions(admin, room, step)));
       }
       await guardedRoomUpdate(admin, room, {
         phase: "night_done",
@@ -1754,7 +1759,7 @@ async function runTransition(admin: Admin, room: MafiaRoom): Promise<void> {
       // فما عاد من الأدوار الشغالة — لو حسبناه منها ضاع الليل كله). والباقي: الأدوار اللي لسا شغالة بعده
       // (الساحر اللي اختار والمنتقم اللي انفجر ما يجون بالليالي اللي بعدها)
       const order = mafiaNightSteps(room.settings);
-      const active = activeNightSteps(room.settings, engine);
+      const active = activeNightSteps(room.settings, engine, room.night_number);
       const idx = room.night_step ? order.indexOf(room.night_step) : -1;
       const remaining = idx >= 0 ? order.slice(idx + 1).filter((s) => active.includes(s)) : [];
 
@@ -1874,7 +1879,7 @@ async function runTransition(admin: Admin, room: MafiaRoom): Promise<void> {
       }
       // الليلة الجاية تبدأ بأول دور لسا شغال (الساحر اللي أخذ فئة ما يجي دوره من جديد)
       const started = await guardedRoomUpdate(admin, room, {
-        ...enterNight(room, room.night_number + 1, activeNightSteps(room.settings, engine)[0]),
+        ...enterNight(room, room.night_number + 1, activeNightSteps(room.settings, engine, room.night_number + 1)[0]),
         announcements: [],
       });
       if (started) await afterStepStart(admin, room.room_code);
@@ -1999,7 +2004,7 @@ async function fillMissingActions(admin: Admin, room: MafiaRoom, step: MafiaNigh
   const leaderId = await nightLeaderId(admin, room, engine);
 
   for (const p of engine) {
-    if (acted.has(p.id) || !canActOnStep(p, step, leaderId, engine)) continue;
+    if (acted.has(p.id) || !canActOnStep(p, step, leaderId, engine, room.night_number)) continue;
     let actor = p;
     if (!received.has(p.id) && !bots.has(p.id)) {
       // البديل: اللي بعد القائد بترتيب التبادل من اللي وصلتهم الشاشة (مو أقل مقعد)
@@ -2021,7 +2026,7 @@ async function fillMissingActions(admin: Admin, room: MafiaRoom, step: MafiaNigh
       );
       actor = standIn;
     }
-    if (step === "magician" || step === "journalist") continue;
+    if (mafiaCanPassStep(step)) continue;
 
     // عشوائي من المسموح — والمنتقم ما يرجع لهدف الليلة اللي قبل
     const targetId = pickRandom(autoTargets(step, actor, engine))?.id ?? null;
@@ -2055,8 +2060,8 @@ async function botsNightTurn(admin: Admin, room: MafiaRoom): Promise<void> {
 
   for (const p of alive.filter((x) => bots.has(x.id))) {
     let row: { step: ActionStep; target_id: string | null };
-    if (canActOnStep(p, step, leaderId, engine)) {
-      const skip = (step === "magician" || step === "journalist") && Math.random() < 0.6;
+    if (canActOnStep(p, step, leaderId, engine, room.night_number)) {
+      const skip = mafiaCanPassStep(step) && Math.random() < 0.6;
       const targetId = skip ? null : pickRandom(autoTargets(step, p, engine))?.id ?? null;
       row = { step, target_id: targetId };
       if (step === "suicide" && targetId) {
@@ -2084,10 +2089,10 @@ async function botsFastNight(admin: Admin, room: MafiaRoom): Promise<void> {
   const alive = engine.filter((p) => p.alive);
 
   for (const p of alive.filter((x) => bots.has(x.id))) {
-    const step = fastNightStep(p, leaderId, engine);
+    const step = fastNightStep(p, leaderId, engine, room.night_number);
     let row: { step: ActionStep; target_id: string | null };
     if (step) {
-      const skip = (step === "magician" || step === "journalist") && Math.random() < 0.6;
+      const skip = mafiaCanPassStep(step) && Math.random() < 0.6;
       row = { step, target_id: skip ? null : pickRandom(autoTargets(step, p, engine))?.id ?? null };
       if (step === "suicide" && row.target_id) {
         await admin.from("mafia_secrets").update({ suicide_target: row.target_id }).eq("player_id", p.id);

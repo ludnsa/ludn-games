@@ -179,10 +179,10 @@ async function main() {
     const ALL = flag("all");
     for (const mode of ["hype", "fast"] as const) {
       for (let players = 7; players <= 20; players++) {
-        const few = subsets.filter((s) => s.length === 0 || s.length === 6 || s.length === 1);
+        const few = subsets.filter((s) => s.length === 0 || s.length === MAFIA_OPTIONAL_ROLES.length || s.length === 1);
         const subsetList = QUICK ? few : ALL || [9, 13, 17].includes(players) ? subsets : few;
         for (const optionalRoles of subsetList) {
-          const maxM = mafiaMaxMafia(players, optionalRoles.length);
+          const maxM = mafiaMaxMafia(players, optionalRoles);
           const mafiaList = QUICK ? [1, maxM] : ALL ? Array.from({ length: maxM }, (_, i) => i + 1) : [1, 2, 3, maxM].filter((m) => m <= maxM);
           for (const mafiaCount of new Set(mafiaList)) {
             // نص التركيبات بالتصويت السري (الأعداد الفردية)، ونصها مكشوف

@@ -1,4 +1,4 @@
-import type { MafiaMode, MafiaNightStep, MafiaOptionalRole, MafiaRole, MafiaTeam, MafiaVoteMode } from "@/types";
+import type { MafiaMode, MafiaNightStep, MafiaRole, MafiaTeam, MafiaVoteMode } from "@/types";
 
 /**
  * المصدر الوحيد لهوية لعبة "المافيا".
@@ -195,15 +195,12 @@ export const MAFIA_VOTE_MODES: readonly { key: MafiaVoteMode; label: string; hin
   { key: "secret", label: "سري", hint: "يطلع العدد بس، بدون أسماء" },
 ] as const;
 
-/** الفئات الاختيارية بالترتيب اللي تظهر فيه في شاشة الإعداد */
-export const MAFIA_OPTIONAL_ROLES: readonly MafiaOptionalRole[] = [
-  "magician",
-  "journalist",
-  "soldier",
-  "suicide",
-  "silencer",
-  "sheikh",
-] as const;
+/**
+ * الفئات الاختيارية بالترتيب اللي تظهر فيه في شاشة الإعداد.
+ * المصدر الوحيد لها: منها نوع MafiaOptionalRole (types)، وتحقق الإعدادات وحدها الأعلى (lib/schemas.ts).
+ * فئة جديدة: تنضاف هنا، والأنواع تطلب الباقي (MAFIA_ROLES وصورها وشرحها…).
+ */
+export const MAFIA_OPTIONAL_ROLES = ["magician", "journalist", "soldier", "suicide", "silencer", "sheikh"] as const;
 
 /**
  * ترتيب أدوار الليل. الجندي ما له دور بالليل لأن درعه تلقائي، والشيخ دوره بالنهار.
@@ -219,6 +216,34 @@ export const MAFIA_NIGHT_ORDER: readonly MafiaNightStep[] = [
   "journalist",
   "silencer",
 ] as const;
+
+/** قواعد كل دور ليل — مكان واحد بدل شروط متفرقة بالسيرفر والمحرك والشاشات */
+export interface MafiaStepRule {
+  /** دور أساسي: موجود بكل لعبة (المحقق والطبيب والمافيا). الباقي بس لو فئته من فئات اللعبة */
+  core?: boolean;
+  /**
+   * قدرة مرة وحدة طول اللعبة: يقدر يعدّي الليلة ويحتفظ بها، والنظام ما يختار عنه لو ما اختار
+   * (الساحر والصحفي)
+   */
+  canPass?: boolean;
+  /**
+   * دوره بالليل ينشال من الليالي الجاية لما يخلص قدام الكل (الساحر اختار، الصحفي كشف، المنتقم انفجر).
+   * لو مات بدون ما ينكشف، دوره يظل عشان محد يعرف
+   */
+  spendable?: boolean;
+  /** الليالي اللي يشتغل فيها الدور: "odd" = الفردية بس (1، 3، 5…). بدونه = كل ليلة */
+  nights?: "odd";
+}
+
+export const MAFIA_STEP_RULES: Record<MafiaNightStep, MafiaStepRule> = {
+  magician: { canPass: true, spendable: true },
+  doctor: { core: true },
+  mafia: { core: true },
+  suicide: { spendable: true },
+  detective: { core: true },
+  journalist: { canPass: true, spendable: true },
+  silencer: {},
+};
 
 export interface MafiaNightStepDef {
   /** يظهر للكل أثناء الدور */

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { addMafiaBots, devGetMafiaRoles, type MafiaMyView, type MafiaTask } from "@/actions/mafia";
-import { MAFIA_SKIP_KEY, isFastMafia, isSecretVote, mafiaNightSteps, silencedPlayerId } from "@/lib/game/mafia-engine";
+import { MAFIA_SKIP_KEY, isFastMafia, isSecretVote, mafiaStepsTonight, silencedPlayerId } from "@/lib/game/mafia-engine";
 import { MAFIA_CONFIG } from "@/constants/mafia";
 import { serverNow, startCountdown, useServerClock, whenServerClockReady } from "@/lib/game/server-clock";
 import { getMafiaSoundTiming, playMafiaSound, unlockMafiaAudio, type MafiaSound } from "@/lib/game/mafia-sounds";
@@ -771,7 +771,7 @@ export function useMafiaGame(
         break;
       case "night_act":
         // النمط السريع: الليل دور واحد (بدون night_step) — البومة مع بدايته
-        if (isFastMafia(room.settings) || room.night_step === mafiaNightSteps(room.settings)[0]) playMafiaSound("owl");
+        if (isFastMafia(room.settings) || room.night_step === mafiaStepsTonight(room.settings, room.night_number)[0]) playMafiaSound("owl");
         break;
       case "night_done":
         // "تم الاغتيال" نفسها عند الكل — حتى الضحية ما تعرف إلا مع نتائج الصباح

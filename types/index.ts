@@ -1,3 +1,5 @@
+import type { MAFIA_OPTIONAL_ROLES } from "@/constants/mafia";
+
 export interface WDQuestion {
   q: string;
   options: string[];
@@ -166,19 +168,13 @@ export interface QuizSessionPlayer {
 // supabase/migrations/0004_mafia.sql و actions/mafia.ts
 // ---------------------------------------------------------------
 
-export type MafiaRole =
-  | "mafia"
-  | "detective"
-  | "doctor"
-  | "citizen"
-  | "magician"
-  | "journalist"
-  | "soldier"
-  | "suicide"
-  | "silencer"
-  | "sheikh";
+/**
+ * الفئات الإضافية: من قائمتها نفسها (MAFIA_OPTIONAL_ROLES بـ constants/mafia.ts) — فئة جديدة تنضاف هناك بس،
+ * ومنها يتحدد النوع هنا وتحقق الإعدادات (lib/schemas.ts) والحد الأعلى لعددها
+ */
+export type MafiaOptionalRole = (typeof MAFIA_OPTIONAL_ROLES)[number];
 
-export type MafiaOptionalRole = "magician" | "journalist" | "soldier" | "suicide" | "silencer" | "sheikh";
+export type MafiaRole = "mafia" | "detective" | "doctor" | "citizen" | MafiaOptionalRole;
 
 export type MafiaNightStep = "doctor" | "mafia" | "detective" | "magician" | "journalist" | "suicide" | "silencer";
 

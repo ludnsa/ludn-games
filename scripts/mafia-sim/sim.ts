@@ -14,8 +14,8 @@
  *  - الساحر بكل حالاته (سيناريوهات موجّهة).
  */
 import { randomUUID } from "node:crypto";
-import { MAFIA_CONFIG, MAFIA_NIGHT_ORDER } from "@/constants/mafia";
-import { buildRoleDeck, checkWinner, countVotes, groupVoters, isFastMafia, isSecretVote, mafiaLeaderId, mafiaNightSteps, type EnginePlayer } from "@/lib/game/mafia-engine";
+import { MAFIA_CONFIG, MAFIA_NIGHT_ORDER, MAFIA_ROLES } from "@/constants/mafia";
+import { buildRoleDeck, checkWinner, countVotes, groupVoters, isFastMafia, isSecretVote, mafiaCanPassStep, mafiaLeaderId, mafiaNightSteps, type EnginePlayer } from "@/lib/game/mafia-engine";
 import type { MafiaNightStep, MafiaRole, MafiaRoom, MafiaSettings } from "@/types";
 import * as mafia from "@/actions/mafia";
 import { FakeSupabase } from "./fakes/fake-supabase";
@@ -170,7 +170,7 @@ export interface MagicianStat {
   pickedWithPerson: boolean;
 }
 
-const ALL_ROLES: MafiaRole[] = ["mafia", "detective", "doctor", "citizen", "magician", "journalist", "soldier", "suicide", "silencer", "sheikh"];
+const ALL_ROLES = Object.keys(MAFIA_ROLES) as MafiaRole[];
 
 /** المراحل اللي ممكن تجي بعد كل مرحلة مباشرة (بانتقال واحد) — ضغطة منشئ ما تتخطاها */
 const NEXT_PHASES: Record<string, string[]> = {
@@ -860,7 +860,7 @@ export class MafiaSim {
         const task = view.task;
         let target: string | null | undefined = scenario.pick?.({ player: ev.p, step: task.step, options: task.options, night, roles: liveRoles, originalRoles, alive });
         if (target === undefined) {
-          if ((task.step === "magician" || task.step === "journalist") && this.chance(0.3)) target = null;
+          if (mafiaCanPassStep(task.step) && this.chance(0.3)) target = null;
           else if (task.options.length === 0) target = null;
           else {
             // المافيا ما يذبحون زميلهم بالعشوائي (التمويه نادر)، والباقي عشوائي
@@ -868,7 +868,7 @@ export class MafiaSim {
             target = this.pickOne(opts.length ? opts : task.options).id;
           }
         }
-        if (target === null && task.step !== "magician" && task.step !== "journalist") target = task.options[0]?.id ?? null;
+        if (target === null && !mafiaCanPassStep(task.step)) target = task.options[0]?.id ?? null;
 
         // السريع، الساحر: شاشة وحدة — البطاقة (target) والشخص بطلب واحد. الشخص من أهداف البطاقة بنفس
         // توجيه السيناريو لفئتها (الطبيب يحمي فلان…)، والجندي بدون شخص (الدرع بس)

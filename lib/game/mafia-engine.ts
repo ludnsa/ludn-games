@@ -1,8 +1,9 @@
-import { MAFIA_CONFIG, MAFIA_NIGHT_ORDER, MAFIA_ROLES } from "@/constants/mafia";
+import { MAFIA_CONFIG, MAFIA_NIGHT_ORDER, MAFIA_ROLES, MAFIA_STEP_RULES } from "@/constants/mafia";
 import { shuffleArray } from "@/lib/game/shuffle";
 import type {
   MafiaAnnouncement,
   MafiaNightStep,
+  MafiaOptionalRole,
   MafiaPhase,
   MafiaRole,
   MafiaSettings,
@@ -33,6 +34,25 @@ export function mafiaCitizenCount(s: MafiaSettings): number {
   return mafiaTownSlots(s.maxPlayers, s.mafiaCount) - s.optionalRoles.length;
 }
 
+/**
+ * الفئات الإضافية اللي مو من صف المدينة (فريقها بـ MAFIA_ROLES مو "town"): تاخذ مكان مواطن مثل الباقي،
+ * بس ما تنحسب من الحد الأدنى للمواطنين — عشان يظل بالمدينة 3 على الأقل غير المحقق والطبيب
+ */
+export function mafiaNonTownCount(optionalRoles: readonly MafiaOptionalRole[]): number {
+  return optionalRoles.filter((r) => MAFIA_ROLES[r].team !== "town").length;
+}
+
+const nonTownNames = (optionalRoles: readonly MafiaOptionalRole[]) =>
+  optionalRoles
+    .filter((r) => MAFIA_ROLES[r].team !== "town")
+    .map((r) => MAFIA_ROLES[r].label)
+    .join(" و");
+
+/** خانات المدينة اللي يحتاجها الإعداد (غير المحقق والطبيب): الفئات الإضافية كلها، و3 مواطنين على الأقل غير اللي مو من المدينة */
+function townSlotsNeeded(optionalRoles: readonly MafiaOptionalRole[]): number {
+  return Math.max(MAFIA_CONFIG.MIN_CITIZENS + mafiaNonTownCount(optionalRoles), optionalRoles.length);
+}
+
 /** يرجع رسالة خطأ إذا الإعداد غير صالح، أو null إذا تمام */
 export function validateMafiaSettings(s: MafiaSettings): string | null {
   if (s.maxPlayers < MAFIA_CONFIG.MIN_PLAYERS) return `أقل عدد ${MAFIA_CONFIG.MIN_PLAYERS} لاعبين.`;
@@ -43,14 +63,34 @@ export function validateMafiaSettings(s: MafiaSettings): string | null {
     return `لازم يبقى ${MAFIA_CONFIG.MIN_CITIZENS} مواطنين على الأقل (مع الفئات الاختيارية) — زد عدد اللاعبين أو قلّل المافيا.`;
   }
   if (mafiaCitizenCount(s) < 0) return "الفئات الاختيارية أكثر من المواطنين — زد عدد اللاعبين أو شيل فئة.";
+  const nonTown = mafiaNonTownCount(s.optionalRoles);
+  if (nonTown > 0 && mafiaTownSlots(s.maxPlayers, s.mafiaCount) - nonTown < MAFIA_CONFIG.MIN_CITIZENS) {
+    return `لازم يبقى بالمدينة ${MAFIA_CONFIG.MIN_CITIZENS} على الأقل غير المحقق والطبيب (${nonTownNames(s.optionalRoles)} مو منهم) — زد عدد اللاعبين أو قلّل المافيا.`;
+  }
   if (s.mafiaCount >= s.maxPlayers - s.mafiaCount) return "عدد المافيا لازم يكون أقل من باقي اللاعبين.";
   return null;
 }
 
 /** أكثر عدد مافيا مسموح لعدد لاعبين وفئات معيّنة */
-export function mafiaMaxMafia(maxPlayers: number, optionalCount: number): number {
-  const townNeeded = Math.max(MAFIA_CONFIG.MIN_CITIZENS, optionalCount);
+export function mafiaMaxMafia(maxPlayers: number, optionalRoles: readonly MafiaOptionalRole[]): number {
+  const townNeeded = townSlotsNeeded(optionalRoles);
   return Math.max(MAFIA_CONFIG.MIN_MAFIA, Math.min(maxPlayers - 2 - townNeeded, Math.ceil(maxPlayers / 2) - 1));
+}
+
+/** أقل عدد لاعبين ينفع مع عدد المافيا والفئات الإضافية (كل فئة تاخذ مكان مواطن) */
+export function mafiaMinPlayersFor(s: Pick<MafiaSettings, "mafiaCount" | "optionalRoles">): number {
+  return s.mafiaCount + 2 + (mafiaNonTownCount(s.optionalRoles) > 0 ? townSlotsNeeded(s.optionalRoles) : s.optionalRoles.length);
+}
+
+/** هل تنضاف هالفئة للإعداد؟ لازم يبقى مواطن عادي يتحول لها، وما ينقص الحد الأدنى للمدينة */
+export function mafiaCanAddRole(s: MafiaSettings, role: MafiaOptionalRole): boolean {
+  if (s.optionalRoles.includes(role)) return true;
+  if (mafiaCitizenCount(s) <= 0) return false;
+  const next = [...s.optionalRoles, role];
+  return (
+    mafiaNonTownCount(next) === 0 ||
+    mafiaTownSlots(s.maxPlayers, s.mafiaCount) - mafiaNonTownCount(next) >= MAFIA_CONFIG.MIN_CITIZENS
+  );
 }
 
 /** مجموعة الأدوار مخلوطة وجاهزة للتوزيع على اللاعبين بالترتيب */
@@ -66,24 +106,35 @@ export function buildRoleDeck(s: MafiaSettings): MafiaRole[] {
  * حتى لو مات صاحب الدور — عشان التوقيت ما يكشف مين مات.
  */
 export function mafiaNightSteps(s: MafiaSettings): MafiaNightStep[] {
-  return MAFIA_NIGHT_ORDER.filter((step) => {
-    if (step === "doctor" || step === "mafia" || step === "detective") return true;
-    return s.optionalRoles.includes(step);
-  });
+  return MAFIA_NIGHT_ORDER.filter(
+    (step) => MAFIA_STEP_RULES[step].core || (s.optionalRoles as readonly string[]).includes(step)
+  );
 }
 
-/** الفئات اللي دورها بالليل ينشال لما يخلص قدام الكل */
-const SPENDABLE_STEPS: readonly MafiaNightStep[] = ["magician", "journalist", "suicide"] as const;
+/** الدور يشتغل هالليلة؟ (دور الليالي الفردية بس ما يجي بالزوجية — قاعدة معلنة، ما تكشف شي) */
+export function mafiaStepRunsTonight(step: MafiaNightStep, night: number): boolean {
+  return MAFIA_STEP_RULES[step].nights !== "odd" || night % 2 === 1;
+}
+
+/** أدوار الإعداد اللي تشتغل هالليلة (السريع: النظام يختار عن اللي ما اختار بهذي بس) */
+export function mafiaStepsTonight(s: MafiaSettings, night: number): MafiaNightStep[] {
+  return mafiaNightSteps(s).filter((step) => mafiaStepRunsTonight(step, night));
+}
+
+/** صاحب الدور يقدر يعدّي الليلة ويحتفظ بقدرته، والنظام ما يختار عنه (MAFIA_STEP_RULES.canPass) */
+export function mafiaCanPassStep(step: MafiaNightStep): boolean {
+  return Boolean(MAFIA_STEP_RULES[step].canPass);
+}
 
 /**
- * أدوار الليلة: أدوار الإعداد ناقص اللي خلص دورها قدام الكل، عشان اللعب يمشي أسرع —
+ * أدوار الليلة: أدوار الإعداد اللي تشتغل هالليلة، ناقص اللي خلص دورها قدام الكل، عشان اللعب يمشي أسرع —
  * الساحر بعد ما اختار فئة (ينعلن الصبح)، والصحفي بعد ما كشف لاعب، والمنتقم بعد ما انفجر.
  * لو مات بدون ما ينكشف (الساحر أو الصحفي قبل ما يستخدمون قدرتهم، المنتقم بدون انفجار)
  * دوره يظل، عشان محد يعرف.
  */
-export function activeNightSteps(s: MafiaSettings, players: EnginePlayer[]): MafiaNightStep[] {
-  return mafiaNightSteps(s).filter((step) => {
-    if (!SPENDABLE_STEPS.includes(step)) return true;
+export function activeNightSteps(s: MafiaSettings, players: EnginePlayer[], night: number): MafiaNightStep[] {
+  return mafiaStepsTonight(s, night).filter((step) => {
+    if (!MAFIA_STEP_RULES[step].spendable) return true;
     const holders = players.filter((p) => p.originalRole === step);
     return holders.length === 0 || holders.some((p) => !p.abilityUsed);
   });
@@ -214,14 +265,15 @@ export function magicianSwitchPatch(role: MafiaRole): {
   return { role, ability_used: true, soldier_shield_used: false, suicide_target: null, last_protected: null };
 }
 
-/** هل هذا اللاعب يملك دوراً يتصرف فيه في خطوة الليل الحالية؟ */
+/** هل هذا اللاعب يملك دوراً يتصرف فيه في خطوة الليل الحالية؟ night = رقم الليلة (بعض الأدوار بليالي معيّنة بس) */
 export function canActOnStep(
   p: EnginePlayer,
   step: MafiaNightStep,
   leaderId: string | null,
-  players: EnginePlayer[]
+  players: EnginePlayer[],
+  night: number
 ): boolean {
-  if (!p.alive || p.role !== step) return false;
+  if (!p.alive || p.role !== step || !mafiaStepRunsTonight(step, night)) return false;
   if (step === "mafia") return p.id === leaderId;
   if (step === "journalist") return !p.abilityUsed;
   // الساحر يتصرف بس لو فيه فئة فاضية ياخذ مكانها، وقدرته ما انستخدمت
@@ -243,9 +295,14 @@ export function isSecretVote(s: MafiaSettings | null | undefined): boolean {
  * النمط السريع: مهمة اللاعب الليلة حسب فئته — بنفس شروط النمط الحماسي (canActOnStep).
  * null = ما عنده مهمة (مواطن، مافيا مو قائد، صحفي استخدم قدرته…): يجاوب سؤال التمويه.
  */
-export function fastNightStep(p: EnginePlayer, leaderId: string | null, players: EnginePlayer[]): MafiaNightStep | null {
+export function fastNightStep(
+  p: EnginePlayer,
+  leaderId: string | null,
+  players: EnginePlayer[],
+  night: number
+): MafiaNightStep | null {
   const step = MAFIA_NIGHT_ORDER.find((s) => s === p.role);
-  return step && canActOnStep(p, step, leaderId, players) ? step : null;
+  return step && canActOnStep(p, step, leaderId, players, night) ? step : null;
 }
 
 /** الأهداف المسموحة لصاحب الدور */
@@ -270,6 +327,22 @@ export function allowedTargets(actor: EnginePlayer, step: MafiaNightStep, player
     default:
       return alive.filter((p) => p.id !== actor.id);
   }
+}
+
+// ---------------------------------------------------------------------
+// وش يشوف المحقق والصحفي
+// ---------------------------------------------------------------------
+
+/** نتيجة المحقق: "mafia" = مافيا (ومعها "تحقيق صحيح" للكل الصبح)، "clear" = مو مافيا */
+export type MafiaVerdict = "mafia" | "clear";
+
+export function detectiveVerdict(role: MafiaRole): MafiaVerdict {
+  return role === "mafia" ? "mafia" : "clear";
+}
+
+/** الفئة اللي يكشفها الصحفي للكل */
+export function journalistLabel(role: MafiaRole): string {
+  return MAFIA_ROLES[role].label;
 }
 
 // ---------------------------------------------------------------------
@@ -421,7 +494,8 @@ export function resolveNight(players: EnginePlayer[], actions: EngineAction[]): 
     out.announcements.push(failed);
   } else {
     investigations.forEach((a) => {
-      const hit = byId.get(a.targetId!)?.role === "mafia";
+      const target = byId.get(a.targetId!);
+      const hit = Boolean(target && detectiveVerdict(target.role) === "mafia");
       out.announcements.push(
         hit ? { kind: "investigate_hit", emoji: "🎯", text: "تحقيق صحيح! المحقق وصل لواحد من المافيا" } : failed
       );
@@ -432,12 +506,11 @@ export function resolveNight(players: EnginePlayer[], actions: EngineAction[]): 
   acts("journalist").forEach((a) => {
     const target = byId.get(a.targetId!);
     if (!target) return;
-    const def = MAFIA_ROLES[target.role];
     out.abilityUsedBy.push(a.actorId);
     out.announcements.push({
       kind: "journalist",
       emoji: "📰",
-      text: `الصحفي كشف: ${target.name} فئته ${def.label}`,
+      text: `الصحفي كشف: ${target.name} فئته ${journalistLabel(target.role)}`,
     });
   });
 

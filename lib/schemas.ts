@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HIVE_ROOM_CODE_RE, LETTERS_HIVE_CONFIG } from "@/constants/letters-hive";
+import { MAFIA_OPTIONAL_ROLES } from "@/constants/mafia";
 
 // نفس حدود قيد القاعدة contact_messages_form_chk (supabase/migrations/0013_fix_contact_messages.sql)
 export const ContactMessageSchema = z.object({
@@ -106,7 +107,9 @@ export const MafiaNameSchema = z
 export const MafiaSettingsSchema = z.object({
   maxPlayers: z.number().int().min(7, "أقل عدد 7 لاعبين").max(20, "أكثر عدد 20 لاعب"),
   mafiaCount: z.number().int().min(1, "أقل عدد للمافيا 1").max(9),
-  optionalRoles: z.array(z.enum(["magician", "journalist", "soldier", "suicide", "silencer", "sheikh"])).max(6),
+  // كل فئة إضافية مرة وحدة بالكثير (والتكرار يرفضه validateMafiaSettings)، فالحد الأعلى = عدد الفئات نفسها.
+  // والحد الفعلي حسب عدد اللاعبين والمافيا (مكان المواطنين) بـ validateMafiaSettings
+  optionalRoles: z.array(z.enum(MAFIA_OPTIONAL_ROLES)).max(MAFIA_OPTIONAL_ROLES.length),
   discussionSeconds: z.union([z.literal(120), z.literal(180), z.literal(300), z.literal(0)]).optional(),
   mode: z.enum(["hype", "fast"]).optional(),
   voteMode: z.enum(["open", "secret"]).optional(),

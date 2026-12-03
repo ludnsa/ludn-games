@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Loader2, Check, SkipForward, Hourglass, Crown, Moon, Shield } from "lucide-react";
 import { MAFIA_CONFIG, MAFIA_NIGHT_STEPS, MAFIA_ROLES } from "@/constants/mafia";
-import { isFastMafia } from "@/lib/game/mafia-engine";
+import { isFastMafia, mafiaCanPassStep } from "@/lib/game/mafia-engine";
 import type { MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
 import type { MafiaTask } from "@/actions/mafia";
 import type { MafiaNightStep } from "@/types";
@@ -19,9 +19,6 @@ const STEP_ACCENT: Record<MafiaNightStep, "red" | "emerald" | "sky" | "purple" |
   suicide: "orange",
   silencer: "sky",
 };
-
-/** قدرة مرة وحدة طول اللعبة — يقدر يعدّي الليلة ويحتفظ بقدرته */
-const OPTIONAL_STEPS: MafiaNightStep[] = ["magician", "journalist"];
 
 /** انتقل لي قرار القتل وشاشتي كانت على سؤال التمويه: نتجاهل الضغط هالمدة بعد ما تتبدل القائمة */
 const HANDOVER_GUARD_MS = 1500;
@@ -187,7 +184,8 @@ function MafiaTaskCard({ ctx, task }: { ctx: MafiaGameCtx; task: MafiaTask }) {
   // السريع، الساحر: شاشة وحدة للبطاقة والشخص
   if (task.step === "magician" && task.cards) return <MagicianFastCard ctx={ctx} task={task} />;
   const def = MAFIA_NIGHT_STEPS[task.step];
-  const optional = OPTIONAL_STEPS.includes(task.step);
+  // قدرة مرة وحدة طول اللعبة — يقدر يعدّي الليلة ويحتفظ بقدرته (MAFIA_STEP_RULES.canPass)
+  const optional = mafiaCanPassStep(task.step);
   const chosenName = task.options.find((o) => o.id === task.selectedId)?.name;
   const detectiveResult = task.step === "detective" ? ctx.view?.detectiveResult : null;
   // الساحر: لو فاضية فئة وحدة نسأله عنها مباشرة، ولو أكثر يختار

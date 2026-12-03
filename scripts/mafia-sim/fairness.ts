@@ -88,7 +88,7 @@ export function deckFairness(games: number): FairnessRow[] {
   const optionSets: MafiaOptionalRole[][] = [[], [...MAFIA_OPTIONAL_ROLES]];
   for (let players = 7; players <= 20; players++) {
     for (const optionalRoles of optionSets) {
-      const maxMafia = mafiaMaxMafia(players, optionalRoles.length);
+      const maxMafia = mafiaMaxMafia(players, optionalRoles);
       for (let mafiaCount = 2; mafiaCount <= Math.min(4, maxMafia); mafiaCount++) {
         const settings: MafiaSettings = { maxPlayers: players, mafiaCount, optionalRoles };
         if (validateMafiaSettings(settings)) continue;

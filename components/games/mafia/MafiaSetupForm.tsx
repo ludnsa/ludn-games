@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { Loader2, Minus, Plus, AlertCircle, Users, MessagesSquare, Check, Play, Flame, Zap, Vote, Eye, EyeOff } from "lucide-react";
 import { MAFIA_CONFIG, MAFIA_MODES, MAFIA_OPTIONAL_ROLES, MAFIA_ROLES, MAFIA_VOTE_MODES, mafiaCardSrc } from "@/constants/mafia";
-import { mafiaCitizenCount, mafiaMaxMafia, validateMafiaSettings } from "@/lib/game/mafia-engine";
+import { mafiaCanAddRole, mafiaCitizenCount, mafiaMaxMafia, mafiaMinPlayersFor, validateMafiaSettings } from "@/lib/game/mafia-engine";
 import type { MafiaMode, MafiaOptionalRole, MafiaRole, MafiaSettings, MafiaVoteMode } from "@/types";
 import { DiscussionTimePicker, RoleIcon } from "./MafiaParts";
 import { BTN_GOLD, CARD, CHIP, CTA_BAR, INSET, LABEL, NOTE } from "./mafiaUi";
@@ -160,17 +160,17 @@ export default function MafiaSetupForm({
   const [infoRole, setInfoRole] = useState<MafiaRole | null>(null);
   const infoItem = infoRole ? MAFIA_GUIDE.items?.find((i) => i.id === infoRole) ?? null : null;
 
-  const maxMafia = mafiaMaxMafia(settings.maxPlayers, settings.optionalRoles.length);
+  const maxMafia = mafiaMaxMafia(settings.maxPlayers, settings.optionalRoles);
   const citizens = mafiaCitizenCount(settings);
   const problem = validateMafiaSettings(settings);
   // كل فئة اختيارية تاخذ مكان مواطن — فما ننزل العدد لين تصير الفئات أكثر من المواطنين
-  const minForRoles = settings.mafiaCount + 2 + settings.optionalRoles.length;
+  const minForRoles = mafiaMinPlayersFor(settings);
 
   const setPlayers = (maxPlayers: number) =>
     setSettings((s) => ({
       ...s,
       maxPlayers,
-      mafiaCount: Math.min(s.mafiaCount, mafiaMaxMafia(maxPlayers, s.optionalRoles.length)),
+      mafiaCount: Math.min(s.mafiaCount, mafiaMaxMafia(maxPlayers, s.optionalRoles)),
     }));
 
   const toggleRole = (role: MafiaOptionalRole) =>
@@ -245,8 +245,8 @@ export default function MafiaSetupForm({
             {MAFIA_OPTIONAL_ROLES.map((role) => {
               const def = MAFIA_ROLES[role];
               const on = settings.optionalRoles.includes(role);
-              // ما بقى مواطن عادي يتحول لها
-              const full = !on && citizens <= 0;
+              // ما بقى مواطن عادي يتحول لها (أو ينقص الحد الأدنى للمدينة)
+              const full = !mafiaCanAddRole(settings, role);
               return (
                 <button
                   key={role}
@@ -338,7 +338,7 @@ export default function MafiaSetupForm({
               (() => {
                 const role = infoRole as MafiaOptionalRole;
                 const on = settings.optionalRoles.includes(role);
-                const full = !on && citizens <= 0;
+                const full = !mafiaCanAddRole(settings, role);
                 return (
                   <div className="grid gap-2">
                     <button
