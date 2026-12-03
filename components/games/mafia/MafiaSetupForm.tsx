@@ -352,7 +352,13 @@ export default function MafiaSetupForm({
                     >
                       {on ? "شيل الفئة من اللعبة" : "أضف الفئة للعبة"}
                     </button>
-                    {full && <p className={`${NOTE} text-center`}>ما بقى مواطن — زد اللاعبين عشان تضيف فئة</p>}
+                    {full && (
+                      <p className={`${NOTE} text-center`}>
+                        {citizens <= 0
+                          ? "ما بقى مواطن — زد اللاعبين عشان تضيف فئة"
+                          : `${MAFIA_ROLES[role].label} مو من المدينة: لازم يبقى بالمدينة ${MAFIA_CONFIG.MIN_CITIZENS} غير المحقق والطبيب — زد اللاعبين أو قلّل المافيا`}
+                      </p>
+                    )}
                   </div>
                 );
               })()

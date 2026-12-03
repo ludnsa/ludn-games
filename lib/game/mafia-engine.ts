@@ -358,9 +358,17 @@ export function agentLeakText(targetName: string, role: MafiaRole): string {
   return `🕵️ العميل سرّب لكم: ${targetName} = ${MAFIA_ROLES[role].label}`;
 }
 
-/** الفئة اللي يكشفها الصحفي للكل */
+/** الفئة اللي يكشفها الصحفي للكل — الجوكر يطلع "مواطن" */
 export function journalistLabel(role: MafiaRole): string {
-  return MAFIA_ROLES[role].label;
+  return role === "joker" ? MAFIA_ROLES.citizen.label : MAFIA_ROLES[role].label;
+}
+
+/** إعلان النهاية لما يطلع الجوكر بالتصويت */
+export const JOKER_ANNOUNCEMENT = "🃏 الجوكر ضحك عليكم!";
+
+/** الجوكر فاز؟ (winner = 'joker'، أو قبل 0024: winner = null ومعه إعلان joker_win) */
+export function isJokerWin(room: { winner: MafiaTeam | null; announcements?: MafiaAnnouncement[] | null } | null | undefined): boolean {
+  return Boolean(room && (room.winner === "joker" || (room.announcements ?? []).some((a) => a.kind === "joker_win")));
 }
 
 // ---------------------------------------------------------------------

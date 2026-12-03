@@ -158,6 +158,11 @@ export class FakeSupabase {
   private opts: Required<FakeDbOptions>;
   /** القاعدة فيها 0019_mafia_deadline_at_write (الموعد ينحسب لحظة الكتابة). false = القاعدة بدونه */
   deadlineAtWrite = true;
+  /**
+   * القاعدة قبل 0024_mafia_joker_winner: قيد winner يقبل mafia و town (وفاضي) بس — 'joker' يرجع 23514
+   * مثل Postgres. false = بعد 0024
+   */
+  legacyWinnerCheck = false;
   /** قبل كل تعديل على mafia_rooms: المحاكي يقدر يأخر الكتابة (يقدّم الساعة الوهمية) */
   beforeRoomUpdate: ((patch: Row) => void) | null = null;
   /** بعد ما ينكتب تعديل على mafia_rooms: الصفوف بعد الكتابة، والطلب نفسه */
@@ -457,6 +462,11 @@ export class FakeQuery implements PromiseLike<FakeResult> {
         const room = this.table === "mafia_rooms";
         // كتابة علقت بالطريق: المحاكي يقدّم الساعة الوهمية قبل ما توصل (والصفوف تنختار لحظة الوصول)
         if (room) this.db.beforeRoomUpdate?.(patch);
+        // قيد check على winner (mafia_rooms_winner_check): الطلب كله يفشل وما يتغير شي
+        const allowed: unknown[] = this.db.legacyWinnerCheck ? ["mafia", "town", null] : ["mafia", "town", "joker", null];
+        if (room && "winner" in patch && !allowed.includes(patch.winner)) {
+          return this.finish([], { code: "23514", message: 'new row for relation "mafia_rooms" violates check constraint "mafia_rooms_winner_check"' });
+        }
         const rows = this.matching();
         for (const r of rows) {
           const next = { ...patch };

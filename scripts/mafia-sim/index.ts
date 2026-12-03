@@ -21,10 +21,12 @@
  *  7) الفئات الجديدة: سيناريوهات موجّهة للعميل (التسريب بالليالي الفردية يوصل المافيا بنفس اللحظة وبس،
  *     يموت بعد ما يسرّب، المحقق والصحفي، ما وصلته الشاشة، النظام يختار عنه، والمدينة تفوز وهو حي)،
  *     وللقناص (الطلقة تحسم الفوز على طول بالطرفين، الطبيب حي يمنع التعادل، الجندي يصدها، المنتقم ما ينفجر،
- *     المسكت ما يمنعه، الطبيب ما ينقذ، والطلقات المرفوضة: مو قناص، نفسه، ميت، طلقة ثانية، برا النقاش).
+ *     المسكت ما يمنعه، الطبيب ما ينقذ، والطلقات المرفوضة: مو قناص، نفسه، ميت، طلقة ثانية، برا النقاش)،
+ *     وللجوكر (يطلع بالتصويت ويفوز على طول — على القاعدة بعد 0024 وقبلها، التعادل محد يطلع، يموت بالليل
+ *     أو بالقنص أو بانفجار المنتقم ويخسر، الصحفي والمحقق والعميل، وينحسب من غير المافيا بالفوز).
  */
 import { MAFIA_CONFIG, MAFIA_OPTIONAL_ROLES } from "@/constants/mafia";
-import { mafiaLeaderId, mafiaMaxMafia, validateMafiaSettings } from "@/lib/game/mafia-engine";
+import { agentLeakText, mafiaLeaderId, mafiaMaxMafia, validateMafiaSettings } from "@/lib/game/mafia-engine";
 import type { MafiaOptionalRole, MafiaRole, MafiaSettings } from "@/types";
 import * as mafia from "@/actions/mafia";
 import { CALM, MESSY, MafiaSim, ROLE_LABELS, clock, installClock, randomUUID, seededRandom, type GameResult, type Scenario, type Truth } from "./sim";
@@ -370,6 +372,7 @@ async function main() {
     console.log("\n# 7) الفئات الجديدة: سيناريوهات موجّهة");
     await agentScenarios();
     await sniperScenarios();
+    await jokerScenarios();
   }
 
   console.log(`\n${failed ? "فيه فشل — راجع الأسطر FAIL فوق" : "كل الفحوص نجحت"} (${((performance.now() - t0) / 1000).toFixed(0)} ثانية)`);
@@ -731,9 +734,15 @@ async function magicianScenarios() {
 // العميل
 // ---------------------------------------------------------------------
 
-/** جولة سيناريو بغرفة جديدة: يرجّع النتيجة والقاعدة الوهمية (للفحص) ثم ينظف */
-async function scenarioGame(settings: MafiaSettings, scenario: Scenario, check: (r: GameResult, sim: MafiaSim, code: string, players: Truth[]) => string | null) {
+/** جولة سيناريو بغرفة جديدة: يرجّع النتيجة والقاعدة الوهمية (للفحص) ثم ينظف. legacyWinner = القاعدة قبل 0024 */
+async function scenarioGame(
+  settings: MafiaSettings,
+  scenario: Scenario,
+  check: (r: GameResult, sim: MafiaSim, code: string, players: Truth[]) => string | null,
+  legacyWinner = false
+) {
   const sim = new MafiaSim(CALM, Math.random);
+  sim.db.legacyWinnerCheck = legacyWinner;
   const { code, players } = await sim.setup(settings, HOST_USER);
   const r = await sim.playRound(code, players, HOST_USER, scenario, scenario.name);
   const problem = r.hang ? `تعليق: ${r.hang}` : r.violations.length ? `مخالفات: ${r.violations.slice(0, 3).join("; ")}` : check(r, sim, code, players);
@@ -1162,6 +1171,216 @@ async function sniperScenarios() {
         (r) => (accepted.length ? `انقبلت: ${accepted.join("، ")}` : rejected.length < 5 ? `انجربت ${rejected.length} بس` : r.sniper!.shots !== 1 ? "الطلقة الأصلية ما انقبلت" : null)
       );
       report(name, problem, `انرفضت ${rejected.length}: ${rejected.join(" | ")}`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------
+// الجوكر
+// ---------------------------------------------------------------------
+
+async function jokerScenarios() {
+  for (const mode of ["hype", "fast"] as const) {
+    const morningOf = (r: GameResult, n: number) => r.mornings.find((m) => m.night === n);
+    const base: MafiaSettings = { maxPlayers: 9, mafiaCount: 2, optionalRoles: ["joker"], mode };
+
+    // 1) يطلع بالتصويت: يفوز لحاله على طول — بعد 0024 (winner = joker) وقبله (فاضي + إعلان joker_win)
+    for (const legacy of [false, true]) {
+      const name = `${mode}: الجوكر يطلع بالتصويت — يفوز لحاله على طول${legacy ? " (القاعدة قبل 0024)" : ""}`;
+      const { r, problem } = await scenarioGame(
+        base,
+        {
+          name,
+          pick: ({ step, options, roles, alive }) => (step === "mafia" ? killAvoiding(options, roles, [byRole(roles, "joker", alive)]) : undefined),
+          vote: (p, round, roles, alive) => (roles[p.id] === "joker" ? null : alive.find((x) => roles[x.id] === "joker")?.id ?? null),
+          allVote: true,
+        },
+        (r, sim, code) => {
+          const room = sim.room(code);
+          if (r.winner !== "joker") return `الفائز ${r.winner}`;
+          if (room.winner !== (legacy ? null : "joker")) return `winner بالغرفة ${room.winner}`;
+          if (r.nights !== 1) return `اللعبة كمّلت بعد ما طلع (${r.nights} ليالي)`;
+          if (room.vote_result?.reason !== "player") return "نتيجة التصويت ما انحفظت مع النهاية";
+          return null;
+        },
+        legacy
+      );
+      report(name, problem, `فائز=${r.winner} ليالي=${r.nights}`);
+    }
+
+    // 2) تعادل بين الجوكر ولاعب ثاني: محد يطلع واللعبة تكمّل
+    {
+      const name = `${mode}: تعادل بين الجوكر ولاعب — محد يطلع`;
+      let jokerAliveAfterTie = false;
+      const { r, problem } = await scenarioGame(
+        base,
+        {
+          name,
+          pick: ({ step, options, roles, alive }) => (step === "mafia" ? killAvoiding(options, roles, [byRole(roles, "joker", alive)]) : undefined),
+          allVote: true,
+          vote: (p, round, roles, alive) => {
+            if (round !== 1) return null;
+            const voters = [...alive].sort((a, b) => a.seat - b.seat);
+            const J = voters.find((x) => roles[x.id] === "joker")!;
+            const T = voters.find((x) => roles[x.id] === "citizen" && x.id !== J.id)!;
+            if (p.id === J.id) return T.id;
+            if (p.id === T.id) return J.id;
+            const rest = voters.filter((x) => x.id !== J.id && x.id !== T.id);
+            const k = Math.floor(rest.length / 2);
+            const i = rest.findIndex((x) => x.id === p.id);
+            return i < k ? J.id : i < 2 * k ? T.id : null;
+          },
+          onPhase: async (phase, h) => {
+            if (phase === "night_act" && h.night === 2) {
+              const jokerId = Object.entries(h.sim.roles(h.code)).find(([, role]) => role === "joker")?.[0];
+              jokerAliveAfterTie = Boolean(jokerId && h.sim.aliveIds(h.code).has(jokerId));
+            }
+          },
+        },
+        (r) => (r.winner === "joker" ? "الجوكر فاز بالتعادل" : r.nights < 2 ? "اللعبة ما كمّلت" : !jokerAliveAfterTie ? "الجوكر طلع بالتعادل" : null)
+      );
+      report(name, problem, `فائز=${r.winner} ليالي=${r.nights}`);
+    }
+
+    // 3) ينذبح بالليل: يخسر واللعبة تكمّل
+    {
+      const name = `${mode}: الجوكر ينذبح بالليل — يخسر واللعبة تكمّل`;
+      const { r, problem } = await scenarioGame(
+        base,
+        {
+          name,
+          pick: ({ step, options, roles, alive, night }) => {
+            const J = byRole(roles, "joker", alive);
+            if (step === "mafia") return night === 1 && J ? J : killAvoiding(options, roles, []);
+            if (step === "doctor") return options.find((o) => o.id !== J)?.id;
+            return undefined;
+          },
+          vote: () => null,
+        },
+        (r, sim, code) => {
+          const J = byRole(sim.originalRoles(code), "joker")!;
+          if (sim.aliveIds(code).has(J)) return "الجوكر ما مات";
+          return r.winner === "joker" ? "الجوكر فاز" : r.nights < 2 ? "اللعبة ما كمّلت" : null;
+        }
+      );
+      report(name, problem, `فائز=${r.winner} ليالي=${r.nights}`);
+    }
+
+    // 4) القناص يطلق على الجوكر: يخسر واللعبة تكمّل
+    {
+      const name = `${mode}: القناص يطلق على الجوكر — يخسر`;
+      const { r, problem } = await scenarioGame(
+        { ...base, optionalRoles: ["joker", "sniper"] },
+        {
+          name,
+          pick: ({ step, options, roles, alive }) => (step === "mafia" ? killAvoiding(options, roles, [byRole(roles, "joker", alive), byRole(roles, "sniper", alive)]) : undefined),
+          snipe: (p, night, roles) => (night === 1 ? byRole(roles, "joker") ?? null : null),
+          vote: () => null,
+        },
+        (r, sim, code) => {
+          const J = byRole(sim.originalRoles(code), "joker")!;
+          return sim.aliveIds(code).has(J) ? "الجوكر ما مات" : r.winner === "joker" ? "الجوكر فاز" : r.nights < 2 ? "اللعبة ما كمّلت" : null;
+        }
+      );
+      report(name, problem, `فائز=${r.winner} ليالي=${r.nights}`);
+    }
+
+    // 5) المنتقم يطلع بالتصويت وينفجر على الجوكر: الجوكر يخسر (مات بالانفجار مو بالتصويت)
+    {
+      const name = `${mode}: المنتقم يطلع بالتصويت وينفجر على الجوكر — الجوكر يخسر`;
+      const { r, problem } = await scenarioGame(
+        { ...base, optionalRoles: ["joker", "suicide"] },
+        {
+          name,
+          pick: ({ step, options, roles, alive }) => {
+            const J = byRole(roles, "joker", alive);
+            if (step === "suicide") return J;
+            if (step === "mafia") return killAvoiding(options, roles, [J, byRole(roles, "suicide", alive)]);
+            if (step === "doctor") return options.find((o) => roles[o.id] === "mafia")?.id;
+            return undefined;
+          },
+          allVote: true,
+          vote: (p, round, roles, alive) => (round === 1 ? (roles[p.id] === "suicide" ? null : alive.find((x) => roles[x.id] === "suicide")?.id ?? null) : null),
+        },
+        (r, sim, code) => {
+          const J = byRole(sim.originalRoles(code), "joker")!;
+          if (sim.aliveIds(code).has(J)) return "الجوكر ما مات بالانفجار";
+          return r.winner === "joker" ? "الجوكر فاز وهو مات بالانفجار" : null;
+        }
+      );
+      report(name, problem, `فائز=${r.winner} ليالي=${r.nights}`);
+    }
+
+    // 6) الصحفي يكشفه "مواطن"، والمحقق "مو مافيا" والصبح "تحقيق فاشل"، والعميل يسرّبه "الجوكر"
+    {
+      const name = `${mode}: الصحفي والمحقق والعميل مع الجوكر`;
+      const { r, problem } = await scenarioGame(
+        { maxPlayers: 11, mafiaCount: 2, optionalRoles: ["joker", "journalist", "agent"], mode },
+        {
+          name,
+          pick: ({ step, options, roles, alive, night }) => {
+            const J = byRole(roles, "joker", alive);
+            if (night === 1 && (step === "journalist" || step === "detective" || step === "agent")) return J;
+            if (step === "mafia") return killAvoiding(options, roles, [J, byRole(roles, "journalist", alive), byRole(roles, "detective", alive)]);
+            return undefined;
+          },
+          vote: () => null,
+        },
+        (r, sim, code) => {
+          const m1 = morningOf(r, 1);
+          const J = byRole(sim.originalRoles(code), "joker")!;
+          const name = sim.db.rows("mafia_players").find((p) => p.id === J)?.display_name;
+          if (!m1?.texts.includes(`الصحفي كشف: ${name} فئته مواطن`)) return `الصحفي: ${m1?.texts.find((t) => t.startsWith("الصحفي"))}`;
+          if (m1.kinds.includes("investigate_hit") || !m1.kinds.includes("investigate_miss")) return "إعلان التحقيق مع الجوكر";
+          const leak = sim.leakRows(code).find((l) => l.night === 1);
+          if (!leak || leak.targetId !== J || agentLeakText(leak.targetName, leak.role) !== `🕵️ العميل سرّب لكم: ${name} = الجوكر`) return `التسريب: ${JSON.stringify(leak)}`;
+          return null;
+        }
+      );
+      report(name, problem, `صباح 1: ${morningOf(r, 1)?.texts.filter((t) => /الصحفي|تحقيق/.test(t)).join(" | ")}`);
+    }
+
+    // 7) المافيا تفوز بالتعادل والجوكر حي: ينحسب من غير المافيا (بدونه كانت تفوز ليلة قبل).
+    //    8 لاعبين: الليلة 1 الطبيب، وبعدها مواطن كل ليلة ← بالليلة 4: مافيا 2 ضد المحقق والجوكر (تعادل والطبيب ميت)
+    {
+      const name = `${mode}: المافيا تفوز بالتعادل والجوكر حي (ينحسب من غير المافيا)`;
+      const { r, problem } = await scenarioGame(
+        { maxPlayers: 8, mafiaCount: 2, optionalRoles: ["joker"], mode },
+        {
+          name,
+          pick: ({ step, options, roles, alive, night }) => {
+            if (step === "mafia") return night === 1 ? byRole(roles, "doctor", alive) : options.find((o) => roles[o.id] === "citizen")?.id;
+            if (step === "doctor") return options.find((o) => roles[o.id] === "mafia")?.id;
+            return undefined;
+          },
+          vote: () => null,
+        },
+        (r, sim, code) => {
+          const J = byRole(sim.originalRoles(code), "joker")!;
+          if (r.winner !== "mafia") return `الفائز ${r.winner}`;
+          if (!sim.aliveIds(code).has(J)) return "الجوكر مات";
+          return r.nights !== 4 ? `فازت بالليلة ${r.nights} (المتوقع 4: الجوكر ينحسب من غير المافيا)` : null;
+        }
+      );
+      report(name, problem, `فائز=${r.winner} ليالي=${r.nights}`);
+    }
+
+    // 8) المدينة تطلّع المافيا كلهم والجوكر حي: المدينة تفوز
+    {
+      const name = `${mode}: المافيا ماتوا كلهم والجوكر حي — المدينة تفوز`;
+      const { r, problem } = await scenarioGame(
+        { ...base, maxPlayers: 11 },
+        {
+          name,
+          pick: ({ step, options, roles, alive }) => (step === "mafia" ? killAvoiding(options, roles, [byRole(roles, "joker", alive)]) : undefined),
+          vote: (p, round, roles, alive) => alive.find((x) => roles[x.id] === "mafia" && x.id !== p.id)?.id ?? null,
+        },
+        (r, sim, code) => {
+          const J = byRole(sim.originalRoles(code), "joker")!;
+          return r.winner !== "town" ? `الفائز ${r.winner}` : !sim.aliveIds(code).has(J) ? "الجوكر مات" : null;
+        }
+      );
+      report(name, problem, `فائز=${r.winner} ليالي=${r.nights}`);
     }
   }
 }

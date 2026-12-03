@@ -26,6 +26,7 @@ import {
   groupVoters,
   isAgentNight,
   isFastMafia,
+  JOKER_ANNOUNCEMENT,
   isSecretVote,
   mafiaDeadline,
   mafiaCanPassStep,
@@ -285,6 +286,16 @@ async function guardedRoomUpdate(
   room: MafiaRoom,
   patch: Partial<MafiaRoom>
 ): Promise<boolean> {
+  return (await guardedRoomUpdateResult(admin, room, patch)).won;
+}
+
+/** نفس guardedRoomUpdate، ومعه رمز الخطأ لو القاعدة رفضت (مثل 23514: قيد check) */
+async function guardedRoomUpdateResult(
+  admin: Admin,
+  room: MafiaRoom,
+  patch: Partial<MafiaRoom>,
+  quietCodes: string[] = []
+): Promise<{ won: boolean; errorCode: string | null }> {
   const { data, error } = await admin
     .from("mafia_rooms")
     .update({ ...patch, phase_seq: room.phase_seq + 1 })
@@ -293,10 +304,10 @@ async function guardedRoomUpdate(
     .select("room_code");
 
   if (error) {
-    console.error("mafia guardedRoomUpdate error:", error);
-    return false;
+    if (!quietCodes.includes(error.code)) console.error("mafia guardedRoomUpdate error:", error);
+    return { won: false, errorCode: error.code ?? null };
   }
-  return Boolean(data && data.length > 0);
+  return { won: Boolean(data && data.length > 0), errorCode: null };
 }
 
 // ---------------------------------------------------------------------
@@ -1919,6 +1930,16 @@ async function runTransition(admin: Admin, room: MafiaRoom): Promise<void> {
         lastNightProtections(admin, room),
       ]);
       const result = resolveVotes(counts);
+      // الجوكر طلع بالتصويت: يفوز لحاله، واللعبة تنتهي على طول (بدون نتيجة تصويت ولا ليلة) والكل يخسر
+      const outPlayer = engine.find((p) => p.id === result.eliminatedId);
+      if (outPlayer && outPlayer.alive && outPlayer.role === "joker") {
+        const ended = await endGame(admin, room, "joker", undefined, {
+          announcements: [{ kind: "joker_win", emoji: "🃏", text: JOKER_ANNOUNCEMENT, targetId: outPlayer.id }],
+          patch: { vote_counts: counts, vote_result: result },
+        });
+        if (ended) await admin.from("mafia_players").update({ is_alive: false }).eq("id", outPlayer.id);
+        return;
+      }
       const blast = voteBlast(engine, result.eliminatedId, protectedIds);
       if (blast?.fate === "killed") result.bombId = blast.targetId;
       else if (blast) result.bombBlocked = { targetId: blast.targetId, fate: blast.fate };
@@ -2012,9 +2033,12 @@ async function endGame(
   room: MafiaRoom,
   winner: MafiaTeam | null,
   night?: { resolution: NightResolution; secretOf: Map<string, SecretRow> },
-  /** إعلانات تظل على شاشة النهاية (مثل طلقة القناص اللي حسمت اللعبة) */
-  extra?: { announcements?: MafiaAnnouncement[] }
-): Promise<void> {
+  /**
+   * announcements: إعلانات تظل على شاشة النهاية (طلقة القناص اللي حسمت، فوز الجوكر).
+   * patch: حقول تنكتب مع النهاية (الجوكر: عداد التصويت ونتيجته)
+   */
+  extra?: { announcements?: MafiaAnnouncement[]; patch?: Partial<MafiaRoom> }
+): Promise<boolean> {
   const secrets = await loadSecrets(admin, room.room_code);
   // الساحر اللي أخذ فئة: فئته متغيّرة بسرّه من لحظة اختياره
   const finalRoles: MafiaFinalRole[] = secrets.map((s) => ({
@@ -2022,7 +2046,8 @@ async function endGame(
     role: (s.role ?? "citizen") as MafiaRole,
     originalRole: (s.original_role ?? s.role ?? "citizen") as MafiaRole,
   }));
-  const won = await guardedRoomUpdate(admin, room, {
+  const patch: Partial<MafiaRoom> = {
+    ...(extra?.patch ?? {}),
     phase: "ended",
     night_step: null,
     phase_ends_at: null,
@@ -2032,10 +2057,19 @@ async function endGame(
       ...(night?.resolution.announcements ?? []).filter((a) => a.kind === "kill" || a.kind === "bomb"),
       ...(extra?.announcements ?? []),
     ],
-  });
+  };
+  const first = await guardedRoomUpdateResult(admin, room, patch, winner === "joker" ? ["23514"] : []);
+  let won = first.won;
+  if (!won && first.errorCode === "23514" && winner === "joker") {
+    // القاعدة قبل 0024_mafia_joker_winner: القيد ما يقبل 'joker' — تنكتب بدون فائز، وإعلان joker_win يقول للشاشات
+    // إن الجوكر فاز (isJokerWin). اللعبة تنتهي وتنحسب عادي
+    console.warn("mafia: فوز الجوكر انكتب winner = null (شغّل supabase/migrations/0024_mafia_joker_winner.sql)");
+    ({ won } = await guardedRoomUpdateResult(admin, room, { ...patch, winner: null }));
+  }
   if (won && night) await applyNight(admin, room, night.resolution, night.secretOf);
   // انتهت بفائز (حتى لو قبل أول صباح): لعبة كاملة، تنحسب
   if (won && winner) await countGameSession(admin, MAFIA_GAME.id, room.room_code);
+  return won;
 }
 
 // ---------------------------------------------------------------------

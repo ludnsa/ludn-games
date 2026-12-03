@@ -103,6 +103,7 @@ const ANNOUNCEMENT_ROLE: Partial<Record<MafiaAnnouncementKind, MafiaRole>> = {
   agent_leak: "agent",
   snipe: "sniper",
   snipe_shield: "sniper",
+  joker_win: "joker",
 };
 
 export function AnnouncementIcon({ kind, className = "w-12 h-12" }: { kind: MafiaAnnouncementKind; className?: string }) {
@@ -198,6 +199,7 @@ export function RoleCard({
 }) {
   const def = MAFIA_ROLES[role];
   const isMafia = def.team === "mafia";
+  const isJoker = def.team === "joker";
   return (
     <div
       className={`flex flex-col items-center w-full ${small ? "gap-3 max-w-xs" : "gap-4"}`}
@@ -234,10 +236,14 @@ export function RoleCard({
       <div className={`flex flex-col items-center gap-3 text-center w-full max-w-sm ${flip ? "mfx-card-after" : ""}`}>
         <span
           className={`px-4 py-1 rounded-full text-[13px] font-black border ${
-            isMafia ? "bg-rose-950/80 border-rose-700/70 text-rose-200" : "bg-ludn-gold/10 border-ludn-gold/35 text-ludn-gold-text"
+            isMafia
+              ? "bg-rose-950/80 border-rose-700/70 text-rose-200"
+              : isJoker
+                ? "bg-fuchsia-950/80 border-fuchsia-600/70 text-fuchsia-200"
+                : "bg-ludn-gold/10 border-ludn-gold/35 text-ludn-gold-text"
           }`}
         >
-          {isMafia ? "فريق المافيا" : "فريق المدينة"}
+          {isMafia ? "فريق المافيا" : isJoker ? "لحالك" : "فريق المدينة"}
         </span>
         {teammates.length > 0 && (
           <div className="w-full p-3 rounded-2xl bg-rose-950/60 border border-rose-800/70">

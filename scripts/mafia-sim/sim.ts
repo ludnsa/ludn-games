@@ -15,8 +15,8 @@
  */
 import { randomUUID } from "node:crypto";
 import { MAFIA_CONFIG, MAFIA_NIGHT_ORDER, MAFIA_ROLES } from "@/constants/mafia";
-import { agentLeakText, buildRoleDeck, checkWinner, countVotes, groupVoters, isAgentNight, isFastMafia, isSecretVote, mafiaCanPassStep, mafiaLeaderId, mafiaNightSteps, sniperShotText, type EnginePlayer } from "@/lib/game/mafia-engine";
-import type { MafiaNightStep, MafiaRole, MafiaRoom, MafiaSettings } from "@/types";
+import { agentLeakText, buildRoleDeck, checkWinner, countVotes, groupVoters, isAgentNight, isFastMafia, isJokerWin, isSecretVote, mafiaCanPassStep, mafiaLeaderId, mafiaNightSteps, sniperShotText, type EnginePlayer } from "@/lib/game/mafia-engine";
+import type { MafiaNightStep, MafiaRole, MafiaRoom, MafiaSettings, MafiaTeam } from "@/types";
 import * as mafia from "@/actions/mafia";
 import { FakeSupabase } from "./fakes/fake-supabase";
 import { asUser, setFakeSupabase } from "./fakes/supabase-server";
@@ -112,6 +112,8 @@ export interface Scenario {
    * undefined = عادي.
    */
   decoyAtClaim?: (p: Truth, night: number, roles: Record<string, MafiaRole>) => { target: string; offsetMs: number } | undefined;
+  /** الكل يصوّت بالسيناريو (بدون الـ 10% اللي ما يصوّتون بالصدفة) — للتعادل المضبوط */
+  allVote?: boolean;
   /** القناص بالنقاش: معرّف الهدف، أو null = ما يطلق، أو undefined = حسب السلوك (behavior.snipe) */
   snipe?: (p: Truth, night: number, roles: Record<string, MafiaRole>, alive: Truth[]) => string | null | undefined;
   /** يشتغل أول كل مرحلة (قبل الأجهزة) — للسيناريوهات اللي تجرب طلبات مرفوضة بمراحل معيّنة */
@@ -131,7 +133,8 @@ export interface PickCtx {
 export interface GameResult {
   config: string;
   settings: MafiaSettings;
-  winner: "mafia" | "town" | null;
+  /** الجوكر: "joker" حتى لو القاعدة قبل 0024 كتبت الفائز فاضي (ومعه إعلان joker_win) */
+  winner: MafiaTeam | null;
   nights: number;
   hang: string | null;
   violations: string[];
@@ -420,8 +423,8 @@ export class MafiaSim {
       return "ended";
     }
     if (after.phase !== "discussion") v(`القناص: بعد الطلقة المرحلة صارت ${after.phase}`);
-    // طلقة ثانية: مرفوضة وما تغيّر شي
-    const rest = players.filter((p) => aliveNow.has(p.id) && p.id !== sniper.id);
+    // طلقة ثانية (على غير الأول — نفس الهدف = إعادة لنفس الطلقة، ترجع نجاح وما تغيّر شي): مرفوضة وما تغيّر شي
+    const rest = players.filter((p) => aliveNow.has(p.id) && p.id !== sniper.id && p.id !== target);
     if (rest.length && this.chance(0.3)) {
       const second = await mafia.shootMafiaSniper({ roomCode: code, token: sniper.token, targetId: this.pickOne(rest).id, seq: after.phase_seq });
       if (second.success) v("القناص: طلقة ثانية انقبلت");
@@ -794,7 +797,7 @@ export class MafiaSim {
               else if (liveRoles[p.id] === "mafia") target = this.pickOne(townIds.length ? townIds : others).id;
               else target = this.chance(0.4) && mafiaIds.length ? this.pickOne(mafiaIds).id : this.pickOne(others).id;
             }
-            if (this.chance(0.1)) continue; // ما صوّت
+            if (!scenario.allVote && this.chance(0.1)) continue; // ما صوّت
             // مثل الجوال: الصوت معه رقم مرحلة التصويت، ولو رده ما وصل ينعاد (بنفس اللحظة، أو بعد ما يخلص التصويت)
             const send = () => mafia.castMafiaVote({ roomCode: code, token: p.token, targetId: target ?? null, seq: room.phase_seq });
             const mode = this.chance(this.behavior.resend) ? (this.chance(0.5) ? "together" : "later") : null;
@@ -821,6 +824,14 @@ export class MafiaSim {
           checkVoterNames(voteRows);
           clock.to(Date.parse(room.phase_ends_at!) + 500);
           await advanceBy(this.pickOne(alive));
+          // الجوكر طلع بالتصويت: اللعبة تنتهي على طول (بدون نتيجة تصويت ولا ليلة)، وغيره ما يفوّز الجوكر
+          {
+            const after = this.room(code);
+            const outId = after.vote_result?.eliminatedId;
+            const jokerOut = Boolean(outId && originalRoles[outId] === "joker");
+            if (jokerOut && (after.phase !== "ended" || !isJokerWin(after))) v(`الجوكر طلع بالتصويت واللعبة ${after.phase}/${after.winner}`);
+            if (!jokerOut && isJokerWin(after)) v("الجوكر فاز وهو ما طلع بالتصويت");
+          }
           // إعادات الأصوات اللي وصلت بعد ما خلص التصويت: نفس الرد (نجاح)، وما تغيّر النتيجة
           if (lateVotes.length) {
             const resultBefore = JSON.stringify(this.room(code).vote_result);
@@ -851,7 +862,7 @@ export class MafiaSim {
     }
 
     const finalRoom = this.room(code);
-    result.winner = finalRoom.winner;
+    result.winner = isJokerWin(finalRoom) ? "joker" : finalRoom.winner;
     result.leadMoves = this.db.rows("mafia_actions").filter((a) => a.room_code === code && a.step === "lead:mafia").length;
 
     // إعلان الساحر: مرة وحدة بس، بصباح ليلة اختياره، بدون ذكر أي فئة (ولو مات بنفس الليلة يطلع مع إعلان موته).
@@ -903,10 +914,29 @@ export class MafiaSim {
         if (n && text !== "العميل سرّب معلومة للمافيا") v(`نص إعلان العميل: ${text}`);
       }
     }
+    // الصحفي كشف الجوكر: "مواطن"
+    for (const m of result.mornings) {
+      for (const t of m.texts) {
+        const hit = t.match(/^الصحفي كشف: (.+) فئته (.+)$/);
+        const who = hit && players.find((p) => p.name === hit[1]);
+        if (who && originalRoles[who.id] === "joker" && hit![2] !== "مواطن") v(`الصحفي كشف الجوكر: ${hit![2]}`);
+      }
+    }
     if (finalRoom.phase === "ended") {
-      // الفائز لازم يطابق الحالة
-      const expected = checkWinner(this.engineOf(code));
-      if (finalRoom.winner !== expected) v(`الفائز ${finalRoom.winner} والمتوقع ${expected}`);
+      // الفائز لازم يطابق الحالة. الجوكر: طلع بالتصويت (هو اللي بنتيجة التصويت، وميت)، وإعلانه مرة وحدة،
+      // والفائز بالقاعدة 'joker' — أو فاضي لو القاعدة قبل 0024
+      if (isJokerWin(finalRoom)) {
+        const jokerId = finalRoom.vote_result?.eliminatedId;
+        if (!jokerId || originalRoles[jokerId] !== "joker") v("فوز الجوكر بدون ما يطلع الجوكر بالتصويت");
+        if (jokerId && this.aliveIds(code).has(jokerId)) v("الجوكر فاز وهو للحين حي");
+        const wantWinner = this.db.legacyWinnerCheck ? null : "joker";
+        if (finalRoom.winner !== wantWinner) v(`فائز الجوكر بالغرفة ${finalRoom.winner} (المتوقع ${wantWinner})`);
+        const jw = (finalRoom.announcements ?? []).filter((a) => a.kind === "joker_win");
+        if (jw.length !== 1 || jw[0].targetId !== jokerId || jw[0].text !== "🃏 الجوكر ضحك عليكم!") v(`إعلان الجوكر: ${JSON.stringify(jw)}`);
+      } else {
+        const expected = checkWinner(this.engineOf(code));
+        if (finalRoom.winner !== expected) v(`الفائز ${finalRoom.winner} والمتوقع ${expected}`);
+      }
       if (!finalRoom.final_roles || finalRoom.final_roles.length !== players.length) v("final_roles ناقصة");
       // تنحسب مع أول صباح (وتنعاد كل صباح — الدالة بالقاعدة ما تحسب إلا مرة): لازم مرة على الأقل
       const counted = sessionLog.filter((s) => s.room === code && s.op === "count").length - sessionsBefore;
@@ -1267,5 +1297,6 @@ export const ROLE_LABELS: Record<MafiaRole, string> = {
   sheikh: "الشيخ",
   agent: "العميل",
   sniper: "القناص",
+  joker: "الجوكر",
 };
 export { ALL_ROLES, mafiaNightSteps, randomUUID };

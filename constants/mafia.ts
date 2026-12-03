@@ -192,6 +192,16 @@ export const MAFIA_ROLES: Record<MafiaRole, MafiaRoleDef> = {
     art: "sniper",
     glow: "#22c55e",
   },
+  joker: {
+    key: "joker",
+    label: "الجوكر",
+    // لحاله: لا مع المافيا ولا مع المدينة. بحساب فوز المافيا ينحسب من غير المافيا (checkWinner يعد المافيا بس)
+    team: "joker",
+    description: "لحالك. تفوز إذا طلّعوك بالتصويت، وتنتهي اللعبة. المحقق يشوفك مواطن.",
+    accent: "from-fuchsia-600 to-purple-900",
+    art: "joker",
+    glow: "#d946ef",
+  },
 };
 
 /** صور الأدوار: البطاقة كاملة (فيها اسم الدور) والأيقونة الدائرية بدون كلام */
@@ -221,7 +231,17 @@ export const MAFIA_VOTE_MODES: readonly { key: MafiaVoteMode; label: string; hin
  * المصدر الوحيد لها: منها نوع MafiaOptionalRole (types)، وتحقق الإعدادات وحدها الأعلى (lib/schemas.ts).
  * فئة جديدة: تنضاف هنا، والأنواع تطلب الباقي (MAFIA_ROLES وصورها وشرحها…).
  */
-export const MAFIA_OPTIONAL_ROLES = ["magician", "journalist", "soldier", "suicide", "silencer", "sheikh", "agent", "sniper"] as const;
+export const MAFIA_OPTIONAL_ROLES = [
+  "magician",
+  "journalist",
+  "soldier",
+  "suicide",
+  "silencer",
+  "sheikh",
+  "agent",
+  "sniper",
+  "joker",
+] as const;
 
 /**
  * ترتيب أدوار الليل. الجندي ما له دور بالليل لأن درعه تلقائي، والشيخ دوره بالنهار.

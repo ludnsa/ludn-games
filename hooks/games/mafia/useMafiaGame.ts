@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { addMafiaBots, devGetMafiaRoles, type MafiaMyView, type MafiaTask } from "@/actions/mafia";
-import { MAFIA_SKIP_KEY, isAgentNight, isFastMafia, isSecretVote, mafiaStepsTonight, silencedPlayerId } from "@/lib/game/mafia-engine";
+import { MAFIA_SKIP_KEY, isAgentNight, isFastMafia, isJokerWin, isSecretVote, mafiaStepsTonight, silencedPlayerId } from "@/lib/game/mafia-engine";
 import { MAFIA_CONFIG } from "@/constants/mafia";
 import { serverNow, startCountdown, useServerClock, whenServerClockReady } from "@/lib/game/server-clock";
 import { getMafiaSoundTiming, playMafiaSound, unlockMafiaAudio, type MafiaSound } from "@/lib/game/mafia-sounds";
@@ -847,7 +847,9 @@ export function useMafiaGame(
         if (bomb) cueMafia("bomb", bomb.targetId === meIdRef.current ? "victim_bomb" : "bomb");
         timers.push(
           setTimeout(() => {
-            if (room.winner === "mafia") {
+            // الجوكر طلع بالتصويت وفاز لحاله: ضحكة شريرة وسحر
+            if (isJokerWin(room)) cueMafia("evil", "magic");
+            else if (room.winner === "mafia") {
               // نفس رعب الذبح، وبعده الكورد الشرير
               cueMafia("horror", "win_mafia");
               timers.push(setTimeout(() => playMafiaSound("evil"), getMafiaSoundTiming("horror").duration * 900));

@@ -191,7 +191,8 @@ export type MafiaPhase =
   /** المنشئ فتح غرفة جديدة بكود جديد — اللاعبين ينتقلون لها */
   | "closed";
 
-export type MafiaTeam = "mafia" | "town";
+/** الفريق (والفائز): المافيا، أو المدينة، أو الجوكر (لحاله — يفوز لو طلّعوه بالتصويت) */
+export type MafiaTeam = "mafia" | "town" | "joker";
 
 /** نمط اللعب: حماسي = كل فئة تصحى بدورها، سريع = الكل يختار بنفس الوقت */
 export type MafiaMode = "hype" | "fast";
@@ -244,7 +245,12 @@ export type MafiaAnnouncementKind =
   /** القناص أطلق وقت النقاش (ينضاف وسط النهار): targetId = اللي انضرب وطلع، و actorId = القناص (انكشف) */
   | "snipe"
   /** القناص أطلق على الجندي ودرعه باقي: نجا وراح درعه، وانكشف إنه الجندي */
-  | "snipe_shield";
+  | "snipe_shield"
+  /**
+   * الجوكر طلع بالتصويت وفاز لحاله (على شاشة النهاية، targetId = الجوكر). مع winner = 'joker' — أو winner = null
+   * لو القاعدة قبل 0024_mafia_joker_winner (القيد ما يقبل 'joker')، والإعلان نفسه يقول إن الجوكر فاز
+   */
+  | "joker_win";
 
 export interface MafiaAnnouncement {
   kind: MafiaAnnouncementKind;

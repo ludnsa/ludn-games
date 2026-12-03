@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { RotateCcw, Loader2, Home, DoorOpen, Moon, VenetianMask, Ghost, Crosshair } from "lucide-react";
 import { MAFIA_ROLES } from "@/constants/mafia";
+import { isJokerWin } from "@/lib/game/mafia-engine";
 import type { MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
 import { AnnouncementIcon, Panel, RoleIcon } from "./MafiaParts";
 import MafiaHomeButton from "./MafiaHomeButton";
@@ -13,20 +14,33 @@ export default function MafiaGameOver({ ctx }: { ctx: MafiaGameCtx }) {
   const { room, players, me, isHost, host, busy } = ctx;
   const [confirmNew, setConfirmNew] = useState(false);
   if (!room) return null;
-  const mafiaWon = room.winner === "mafia";
-  const stopped = room.winner === null;
+  // الجوكر طلع بالتصويت: فاز لحاله والكل خسر (قبل 0024 الفائز ينكتب فاضي ومعه إعلان joker_win)
+  const jokerWon = isJokerWin(room);
+  const jokerName = jokerWon ? ctx.nameOf(room.announcements.find((a) => a.kind === "joker_win")?.targetId) : "";
+  const mafiaWon = !jokerWon && room.winner === "mafia";
+  const stopped = !jokerWon && room.winner === null;
   const roleOf = new Map((room.final_roles ?? []).map((r) => [r.playerId, r]));
+  // إعلانات النهاية تحت البطاقة (ليلة الحسم أو الطلقة) — إعلان الجوكر نفسه هو البطاقة فوق
+  const endNotes = (room.announcements ?? []).filter((a) => a.kind !== "joker_win");
 
   return (
     <div className="flex flex-col gap-3">
       <div
         className={`relative overflow-hidden rounded-[22px] p-5 text-center shadow-2xl animate-in zoom-in-50 duration-500 bg-gradient-to-br ${
-          stopped ? "from-ludn-surface-2 to-ludn-surface border border-ludn-line" : mafiaWon ? "from-red-600 to-red-900" : "from-emerald-500 to-sky-700"
+          jokerWon
+            ? "from-fuchsia-600 to-purple-950"
+            : stopped
+              ? "from-ludn-surface-2 to-ludn-surface border border-ludn-line"
+              : mafiaWon
+                ? "from-red-600 to-red-900"
+                : "from-emerald-500 to-sky-700"
         }`}
       >
         {mafiaWon && <BloodDrips />}
         <div className="relative flex justify-center mb-2">
-          {stopped ? (
+          {jokerWon ? (
+            <RoleIcon role="joker" className="w-24 h-24 drop-shadow-[0_0_24px_rgba(0,0,0,0.6)] animate-bounce" />
+          ) : stopped ? (
             // المنشئ أنهى اللعبة: أيقونة المافيا علامة اللعبة
             <RoleIcon role="mafia" className="w-24 h-24 drop-shadow-[0_0_24px_rgba(0,0,0,0.6)]" />
           ) : mafiaWon ? (
@@ -43,22 +57,24 @@ export default function MafiaGameOver({ ctx }: { ctx: MafiaGameCtx }) {
           )}
         </div>
         <h2 className="relative font-display text-[38px] leading-tight mb-0.5">
-          {stopped ? "انتهت اللعبة" : mafiaWon ? "المافيا فازوا!" : "المواطنين فازوا!"}
+          {jokerWon ? "🃏 الجوكر ضحك عليكم!" : stopped ? "انتهت اللعبة" : mafiaWon ? "المافيا فازوا!" : "المواطنين فازوا!"}
         </h2>
         <p className="relative text-[15px] font-bold opacity-90">
-          {stopped
-            ? "المنشئ أنهى الجولة… شوفوا مين كان مين"
-            : mafiaWon
-              ? "خلصوا على المدينة وما أحد كشفهم"
-              : "طلّعوا كل المافيا والمدينة بأمان"}
+          {jokerWon
+            ? `طلّعتوا ${jokerName || "الجوكر"} بالتصويت… وكان الجوكر! فاز لحاله والكل خسر`
+            : stopped
+              ? "المنشئ أنهى الجولة… شوفوا مين كان مين"
+              : mafiaWon
+                ? "خلصوا على المدينة وما أحد كشفهم"
+                : "طلّعوا كل المافيا والمدينة بأمان"}
         </p>
       </div>
 
       {/* اللعبة انحسمت بالليل (مين مات في ليلة الحسم)، أو بطلقة القناص */}
-      {(room.announcements ?? []).length > 0 && (
+      {endNotes.length > 0 && (
         <Panel className="border-rose-500/40">
           <h3 className="text-[15px] font-black mb-2 flex items-center gap-2">
-            {room.announcements.every((a) => a.kind === "snipe" || a.kind === "snipe_shield") ? (
+            {endNotes.every((a) => a.kind === "snipe" || a.kind === "snipe_shield") ? (
               <>
                 <Crosshair size={18} className="text-ludn-gold-text" /> الطلقة اللي حسمت اللعبة
               </>
@@ -69,7 +85,7 @@ export default function MafiaGameOver({ ctx }: { ctx: MafiaGameCtx }) {
             )}
           </h3>
           <ul className="flex flex-col gap-1.5">
-            {room.announcements.map((a, i) => (
+            {endNotes.map((a, i) => (
               <li key={i} className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-rose-950/50 border border-rose-500/25 text-[15px] font-black">
                 <AnnouncementIcon kind={a.kind} className="w-9 h-9" />
                 <span className="flex-1 min-w-0 break-words leading-snug">{a.text}</span>
@@ -103,7 +119,9 @@ export default function MafiaGameOver({ ctx }: { ctx: MafiaGameCtx }) {
                     {p.display_name}
                     {!p.is_alive && <Ghost size={13} className="inline -mt-1 ms-1 text-ludn-muted" />}
                   </span>
-                  <span className={`block text-xs font-bold ${def.team === "mafia" ? "text-rose-400" : "text-ludn-muted"}`}>
+                  <span
+                    className={`block text-xs font-bold ${def.team === "mafia" ? "text-rose-400" : def.team === "joker" ? "text-fuchsia-300" : "text-ludn-muted"}`}
+                  >
                     {changed ? `${MAFIA_ROLES[r.originalRole].label} ← ` : ""}
                     {def.label}
                   </span>
