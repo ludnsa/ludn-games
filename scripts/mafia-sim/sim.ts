@@ -15,7 +15,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { MAFIA_CONFIG, MAFIA_NIGHT_ORDER, MAFIA_ROLES } from "@/constants/mafia";
-import { buildRoleDeck, checkWinner, countVotes, groupVoters, isFastMafia, isSecretVote, mafiaCanPassStep, mafiaLeaderId, mafiaNightSteps, type EnginePlayer } from "@/lib/game/mafia-engine";
+import { agentLeakText, buildRoleDeck, checkWinner, countVotes, groupVoters, isAgentNight, isFastMafia, isSecretVote, mafiaCanPassStep, mafiaLeaderId, mafiaNightSteps, type EnginePlayer } from "@/lib/game/mafia-engine";
 import type { MafiaNightStep, MafiaRole, MafiaRoom, MafiaSettings } from "@/types";
 import * as mafia from "@/actions/mafia";
 import { FakeSupabase } from "./fakes/fake-supabase";
@@ -137,6 +137,8 @@ export interface GameResult {
   leadMoves: number;
   /** الساحر: وش صار */
   magician: MagicianStat | null;
+  /** العميل: وش صار (null = مو من فئات اللعبة) */
+  agent: AgentStat | null;
   /** ضغطات التمويه بلحظة انتقال القرار: انحفظت تمويه أو رفضها السيرفر ("اختر من مهمتك") */
   decoyAtClaim: { night: number; playerId: string; target: string; outcome: "saved" | "rejected" }[];
   /**
@@ -150,6 +152,21 @@ export interface GameResult {
   dbOps: number;
   /** الصفوف المتبقية بجدول الأفعال للغرفة (تنظيف) */
   notes: string[];
+}
+
+export interface AgentStat {
+  /** كم مرة سرّب (صف تسريب) */
+  leaks: number;
+  /** الليالي اللي سرّب فيها */
+  leakNights: number[];
+  /** كم مرة جاب عضو مافيا حالته بليلة التسريب وشاف التسريب (بعد ما سرّب) */
+  mafiaSaw: number;
+  /** بعد ما يأكد العميل اختياره على طول: كل المافيا الأحياء شافوه (مرات) */
+  sameMoment: number;
+  /** العميل مات (بأي طريقة) */
+  died: boolean;
+  /** المافيا ذبحوا العميل */
+  killedByMafia: boolean;
 }
 
 export interface MagicianStat {
@@ -228,6 +245,21 @@ export class MafiaSim {
     const out: Record<string, MafiaRole> = {};
     for (const s of this.db.rows("mafia_secrets")) if (s.room_code === code && s.original_role) out[s.player_id as string] = s.original_role as MafiaRole;
     return out;
+  }
+  /** تسريبات العميل (من صفوف leak:<فئة> بالقاعدة) */
+  leakRows(code: string): { night: number; actorId: string; targetId: string; targetName: string; role: MafiaRole }[] {
+    const names = new Map(this.db.rows("mafia_players").filter((p) => p.room_code === code).map((p) => [p.id as string, p.display_name as string]));
+    return this.db
+      .rows("mafia_actions")
+      .filter((a) => a.room_code === code && String(a.step).startsWith("leak:"))
+      .map((a) => ({
+        night: a.night as number,
+        actorId: a.actor_id as string,
+        targetId: a.target_id as string,
+        targetName: names.get(a.target_id as string) ?? "",
+        role: String(a.step).slice(5) as MafiaRole,
+      }))
+      .sort((x, y) => x.night - y.night);
   }
   aliveIds(code: string): Set<string> {
     return new Set(this.db.rows("mafia_players").filter((p) => p.room_code === code && p.is_alive).map((p) => p.id as string));
@@ -351,6 +383,7 @@ export class MafiaSim {
       leaderSeatNight1: null,
       leadMoves: 0,
       magician: null,
+      agent: null,
       decoyAtClaim: [],
       resends: { together: 0, later: 0, hostTogether: 0, hostLater: 0, voteTogether: 0, voteLater: 0, sheikhTogether: 0, sheikhLater: 0, sheikhStale: 0 },
       mornings: [],
@@ -380,6 +413,9 @@ export class MafiaSim {
       result.magician = { offered: false, picked: null, pickedNight: null, actedSameNight: false, diedSameNight: false, missed: false, fastCards: null, pickedWithPerson: false };
     }
     const magicianId = players.find((p) => originalRoles[p.id] === "magician")?.id ?? null;
+    if (settings.optionalRoles.includes("agent")) {
+      result.agent = { leaks: 0, leakNights: [], mafiaSaw: 0, sameMoment: 0, died: false, killedByMafia: false };
+    }
 
     // الأدوار العامة (الصفوف المبثوثة) ما فيها أدوار
     const checkPublic = () => {
@@ -398,6 +434,8 @@ export class MafiaSim {
 
     // حالة لاعب: دوره هو بس
     const checkView = async (p: Truth): Promise<Awaited<ReturnType<typeof mafia.getMafiaMyView>>> => {
+      // التسريبات قبل الطلب وبعده: طلب جاي بنفس لحظة اختيار العميل ممكن يشوف قبل أو بعد
+      const leaksBefore = this.leakRows(code);
       const res = await mafia.getMafiaMyView({ roomCode: code, token: p.token });
       if (!res.success) return res;
       const view = res.data;
@@ -416,7 +454,24 @@ export class MafiaSim {
         if (!okStep) v(`${p.name}: مهمة ${step} وهو ${myRole}`);
       }
       if (view.detectiveResult && myRole !== "detective") v(`${p.name}: نتيجة تحقيق وهو ${myRole}`);
-      if (view.notes.length && originalRoles[p.id] !== "magician") v(`${p.name}: رسائل خاصة وهو ${myRole}`);
+      // رسائل خاصة: الساحر (تغيّرت فئته)، والمافيا (تسريب العميل) بس — والتسريب ما يوصل لغير المافيا أبداً
+      const leakNotes = view.notes.filter((n) => n.startsWith(AGENT_LEAK_PREFIX));
+      if (view.notes.length > leakNotes.length && originalRoles[p.id] !== "magician") v(`${p.name}: رسائل خاصة وهو ${myRole}`);
+      if (myRole !== "mafia" && (leakNotes.length || view.agentLeakTonight)) v(`${p.name}: وصله تسريب العميل وهو ${myRole}`);
+      if (myRole === "mafia" && room.phase !== "lobby" && view.phaseSeq === room.phase_seq) {
+        const leaksAfter = this.leakRows(code);
+        if (leakNotes.length < leaksBefore.length || leakNotes.length > leaksAfter.length) {
+          v(`${p.name}: رسائل التسريب ${leakNotes.length} والتسريبات ${leaksBefore.length}–${leaksAfter.length}`);
+        }
+        const night = room.phase === "night_act" || room.phase === "night_done";
+        const textOf = (list: typeof leaksAfter) => {
+          const t = list.find((l) => l.night === room.night_number);
+          return t && night ? agentLeakText(t.targetName, t.role) : null;
+        };
+        const got = view.agentLeakTonight ?? null;
+        if (got !== textOf(leaksBefore) && got !== textOf(leaksAfter)) v(`${p.name}: تسريب الليلة على شاشته ${got} والمتوقع ${textOf(leaksAfter)}`);
+        else if (got && result.agent) result.agent.mafiaSaw++;
+      }
       return res;
     };
 
@@ -701,6 +756,35 @@ export class MafiaSim {
         v("إعلان الساحر طلع وهو ما اختار");
       }
     }
+    if (result.agent) {
+      const a = result.agent;
+      const acts = this.db.rows("mafia_actions").filter((x) => x.room_code === code);
+      const agentId = players.find((p) => originalRoles[p.id] === "agent")?.id;
+      const leaks = this.leakRows(code);
+      a.leaks = leaks.length;
+      a.leakNights = leaks.map((l) => l.night);
+      a.died = Boolean(agentId && !this.aliveIds(code).has(agentId));
+      a.killedByMafia = result.mornings.some((m) => m.kinds.some((k, i) => k === "kill" && m.targets[i] === agentId));
+      for (const row of acts.filter((x) => x.step === "agent")) {
+        if ((row.night as number) % 2 === 0) v(`العميل اختار بليلة زوجية (${row.night})`);
+        const leak = leaks.filter((l) => l.night === row.night && l.actorId === row.actor_id);
+        if (row.target_id && leak.length !== 1) v(`العميل اختار بالليلة ${row.night} والتسريبات ${leak.length}`);
+        else if (row.target_id && leak[0].targetId !== row.target_id) v("التسريب على غير اللي اختاره العميل");
+      }
+      for (const l of leaks) {
+        if (!acts.some((x) => x.step === "agent" && x.night === l.night && x.actor_id === l.actorId && x.target_id === l.targetId)) v(`تسريب بدون اختيار العميل (ليلة ${l.night})`);
+        // الفئة المسرّبة = فئته (الحالية، أو الأصلية لو الساحر تغيّرت فئته بعد التسريب)
+        if (l.role !== this.roles(code)[l.targetId] && l.role !== originalRoles[l.targetId]) v(`التسريب قال ${l.role} واللاعب ${this.roles(code)[l.targetId]}`);
+      }
+      // إعلان الصباح: بعد كل ليلة فردية مرة وحدة، وبالزوجية لا
+      for (const m of result.mornings) {
+        const n = m.kinds.filter((k) => k === "agent_leak").length;
+        const want = isAgentNight(settings, m.night) ? 1 : 0;
+        if (n !== want) v(`إعلان العميل طلع ${n} مرة بصباح الليلة ${m.night} (المتوقع ${want})`);
+        const text = m.texts[m.kinds.indexOf("agent_leak")];
+        if (n && text !== "العميل سرّب معلومة للمافيا") v(`نص إعلان العميل: ${text}`);
+      }
+    }
     if (finalRoom.phase === "ended") {
       // الفائز لازم يطابق الحالة
       const expected = checkWinner(this.engineOf(code));
@@ -804,9 +888,9 @@ export class MafiaSim {
     };
     const resendMode = (): "together" | "later" | null =>
       this.chance(this.behavior.resend) ? (this.chance(0.5) ? "together" : "later") : null;
-    type Investigation = { targetName: string; isMafia: boolean } | null | undefined;
+    type Investigation = { targetName: string; isMafia: boolean; agent?: boolean } | null | undefined;
     const sameInvestigation = (a: Investigation, b: Investigation) =>
-      (a?.targetName ?? null) === (b?.targetName ?? null) && (a?.isMafia ?? null) === (b?.isMafia ?? null);
+      (a?.targetName ?? null) === (b?.targetName ?? null) && (a?.isMafia ?? null) === (b?.isMafia ?? null) && Boolean(a?.agent) === Boolean(b?.agent);
     /**
      * جواب التمويه (ومعه إعادة الإرسال لو الرد ما وصل). rejected = انتقل له قرار المافيا قبل ما يوصل:
      * الجوال يبدّل الشاشة ("انتقل لك قرار القتل") ويتجاهل الضغط ثانية ونص، وبعدها يختار من مهمته.
@@ -928,6 +1012,19 @@ export class MafiaSim {
           });
         }
         acted.add(ev.p.id);
+        if (task.step === "agent" && result.agent) {
+          const liveNow = this.roles(code);
+          const mafiaNow = players.filter((x) => liveNow[x.id] === "mafia" && this.aliveIds(code).has(x.id));
+          const leak = this.leakRows(code).find((l) => l.night === night);
+          if (!leak) v(`العميل اختار بالليلة ${night} وما انحفظ التسريب`);
+          let all = Boolean(leak);
+          for (const m of mafiaNow) {
+            const mv = await checkView(m);
+            if (!mv.success || !leak || mv.data.agentLeakTonight !== agentLeakText(leak.targetName, leak.role)) all = false;
+          }
+          if (all) result.agent.sameMoment++;
+          else if (leak) v(`العميل اختار بالليلة ${night} وواحد من المافيا ما شاف التسريب على طول`);
+        }
         if (task.step === "magician") {
           result.magician!.offered = true;
           if (target) {
@@ -961,6 +1058,8 @@ export class MafiaSim {
           const target2 = players.find((x) => x.id === target);
           const truth = target2 ? liveRoles[target2.id] === "mafia" : false;
           if (r.data.detectiveResult.isMafia !== truth) v("نتيجة التحقيق غلط");
+          // العميل: "عميل!" للمحقق بس (والصبح "تحقيق فاشل")
+          if (Boolean(r.data.detectiveResult.agent) !== (target2 ? liveRoles[target2.id] === "agent" : false)) v("نتيجة التحقيق مع العميل غلط");
         }
       } else if (!view.task && view.decoyId === null) {
         const others = [...alive].filter((id) => id !== ev.p.id);
@@ -1034,6 +1133,9 @@ export class MafiaSim {
   }
 }
 
+/** بداية رسالة تسريب العميل (agentLeakText) — تفرّقها عن رسائل الساحر */
+const AGENT_LEAK_PREFIX = "🕵️ العميل سرّب لكم";
+
 export const ROLE_LABELS: Record<MafiaRole, string> = {
   mafia: "مافيا",
   detective: "المحقق",
@@ -1045,5 +1147,6 @@ export const ROLE_LABELS: Record<MafiaRole, string> = {
   suicide: "المنتقم",
   silencer: "المسكت",
   sheikh: "الشيخ",
+  agent: "العميل",
 };
 export { ALL_ROLES, mafiaNightSteps, randomUUID };

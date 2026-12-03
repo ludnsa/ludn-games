@@ -100,6 +100,7 @@ const ANNOUNCEMENT_ROLE: Partial<Record<MafiaAnnouncementKind, MafiaRole>> = {
   cheat_kill: "mafia",
   sheikh_open: "sheikh",
   sheikh_led: "sheikh",
+  agent_leak: "agent",
 };
 
 export function AnnouncementIcon({ kind, className = "w-12 h-12" }: { kind: MafiaAnnouncementKind; className?: string }) {

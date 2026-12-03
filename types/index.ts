@@ -176,7 +176,7 @@ export type MafiaOptionalRole = (typeof MAFIA_OPTIONAL_ROLES)[number];
 
 export type MafiaRole = "mafia" | "detective" | "doctor" | "citizen" | MafiaOptionalRole;
 
-export type MafiaNightStep = "doctor" | "mafia" | "detective" | "magician" | "journalist" | "suicide" | "silencer";
+export type MafiaNightStep = "doctor" | "mafia" | "detective" | "magician" | "journalist" | "suicide" | "silencer" | "agent";
 
 export type MafiaPhase =
   | "lobby"
@@ -238,7 +238,9 @@ export type MafiaAnnouncementKind =
   | "cheat_kill"
   /** الشيخ: نوع نقاش اليوم (ينضاف لما يبدأ النقاش). منظم = targetId هو الشيخ */
   | "sheikh_open"
-  | "sheikh_led";
+  | "sheikh_led"
+  /** العميل: بصباح كل ليلة فردية "العميل سرّب معلومة للمافيا" (بدون اسم ولا فئة) */
+  | "agent_leak";
 
 export interface MafiaAnnouncement {
   kind: MafiaAnnouncementKind;

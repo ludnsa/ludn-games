@@ -15,6 +15,7 @@ import {
 } from "@/lib/schemas";
 import {
   activeNightSteps,
+  agentLeakText,
   allowedTargets,
   buildRoleDeck,
   canActOnStep,
@@ -23,6 +24,7 @@ import {
   detectiveVerdict,
   fastNightStep,
   groupVoters,
+  isAgentNight,
   isFastMafia,
   isSecretVote,
   mafiaDeadline,
@@ -143,6 +145,14 @@ const NIGHT_SEEN = "seen:night";
  */
 const SLAIN_STEP = "slain:night";
 type MissedStep = `missed:${MafiaNightStep}`;
+/**
+ * العميل سرّب: actor_id = العميل، target_id = اللاعب، والفئة بالخطوة نفسها (leak:<فئته لحظة التسريب>) —
+ * تنحفظ ثابتة حتى لو تغيّرت فئته بعدين (الساحر). منها تنبني رسالة المافيا ("رسائل لك بس" وشاشة الليل)،
+ * وما توصل لغير المافيا (الجدول مقفول، والحالة الخاصة تبنيها للمافيا بس)
+ */
+type LeakStep = `leak:${MafiaRole}`;
+const leakStep = (role: MafiaRole): LeakStep => `leak:${role}`;
+const LEAK_STEPS: LeakStep[] = (Object.keys(MAFIA_ROLES) as MafiaRole[]).map(leakStep);
 type ActionStep =
   | MafiaNightStep
   | DecoyStep
@@ -154,7 +164,8 @@ type ActionStep =
   | typeof LEAD_STEP
   | typeof NIGHT_SEEN
   | typeof SLAIN_STEP
-  | MissedStep;
+  | MissedStep
+  | LeakStep;
 
 /**
  * قائد المافيا الفعلي الليلة: القائد بالدور (ترتيب عشوائي ثابت للجولة من بذرتها، وبالمقاعد للغرف القديمة)،
@@ -692,8 +703,10 @@ export interface MafiaMyView {
   /** أسماء المافيا — يشوفها المافيا بس */
   mafiaTeam: MafiaTargetOption[];
   task: MafiaTask | null;
-  /** نتيجة تحقيقي الليلة — تظل ظاهرة لي لين يخلص دور المحقق (حتى لو النظام اختار عني) */
-  detectiveResult: { targetName: string; isMafia: boolean } | null;
+  /** نتيجة تحقيقي الليلة — تظل ظاهرة لي لين يخلص دور المحقق (حتى لو النظام اختار عني). agent = طلع العميل */
+  detectiveResult: { targetName: string; isMafia: boolean; agent?: boolean } | null;
+  /** المافيا بس: اللي سرّبه العميل الليلة ("🕵️ العميل سرّب لكم: فلان = فئته") — يطلع على شاشة الليل */
+  agentLeakTonight: string | null;
   /** صوتي في التصويت الحالي: معرّف لاعب، أو "skip"، أو null */
   myVote: string | null;
   /** اختياري في سؤال التمويه لدور الليل الحالي (null = ما اخترت للحين) */
@@ -743,6 +756,7 @@ export async function getMafiaMyView(input: {
     decoyId: null,
     sheikhLed: null,
     notes: Array.isArray(secret.notes) ? secret.notes : [],
+    agentLeakTonight: null,
   };
 
   if (role === "sheikh" && room.phase === "morning" && player.is_alive) {
@@ -801,6 +815,14 @@ export async function getMafiaMyView(input: {
       view.mafiaTeam = engine
         .filter((p) => p.role === "mafia")
         .map((p) => ({ id: p.id, name: p.alive ? p.name : `${p.name} (ميت)` }));
+    }
+
+    // المافيا: اللي سرّبه العميل (كل الليالي) — بـ "رسائل لك بس"، واللي سرّبه الليلة على شاشة الليل
+    if (role === "mafia" && room.settings.optionalRoles?.includes("agent")) {
+      const leaks = await agentLeaks(admin, room.room_code, engine);
+      view.notes = [...view.notes, ...leaks.map((l) => l.text)];
+      const tonight = leaks.find((l) => l.night === room.night_number);
+      if (tonight && (room.phase === "night_act" || room.phase === "night_done")) view.agentLeakTonight = tonight.text;
     }
 
     if (room.phase === "night_act" && room.night_step && player.is_alive) {
@@ -904,10 +926,48 @@ async function applyMagicianSwitch(admin: Admin, playerId: string, role: MafiaRo
     .eq("ability_used", false);
 }
 
-type DetectiveResult = { targetName: string; isMafia: boolean };
+type DetectiveResult = { targetName: string; isMafia: boolean; agent?: boolean };
 type NightActResult = ActionResult<{ detectiveResult: DetectiveResult | null }>;
-const investigation = (p: EnginePlayer | undefined): DetectiveResult | null =>
-  p ? { targetName: p.name, isMafia: detectiveVerdict(p.role) === "mafia" } : null;
+const investigation = (p: EnginePlayer | undefined): DetectiveResult | null => {
+  if (!p) return null;
+  const verdict = detectiveVerdict(p.role);
+  return { targetName: p.name, isMafia: verdict === "mafia", ...(verdict === "agent" ? { agent: true } : {}) };
+};
+
+/**
+ * العميل اختار: فئة اللاعب (لحظة الاختيار) تنحفظ للمافيا — مرة وحدة بالليلة. لو الطلب انعاد (أو النظام
+ * اختار عنه وانعادت النهاية) والتسريب مسجّل، ما يتغير شي. توصل المافيا حتى لو مات العميل بعدها.
+ */
+async function ensureAgentLeak(admin: Admin, room: MafiaRoom, agentId: string, target: EnginePlayer): Promise<void> {
+  const { data } = await admin
+    .from("mafia_actions")
+    .select("id")
+    .eq("room_code", room.room_code)
+    .eq("night", room.night_number)
+    .eq("actor_id", agentId)
+    .in("step", LEAK_STEPS);
+  if (((data ?? []) as unknown[]).length > 0) return;
+  const { error } = await admin.from("mafia_actions").upsert(
+    { room_code: room.room_code, night: room.night_number, step: leakStep(target.role), actor_id: agentId, target_id: target.id },
+    { onConflict: "room_code,night,step,actor_id", ignoreDuplicates: true }
+  );
+  if (error) console.error("mafia agent leak error:", error);
+}
+
+/** كل اللي سرّبه العميل باللعبة (بترتيب الليالي) — للمافيا بس */
+async function agentLeaks(admin: Admin, roomCode: string, engine: EnginePlayer[]): Promise<{ night: number; text: string }[]> {
+  const { data } = await admin
+    .from("mafia_actions")
+    .select("night, step, target_id")
+    .eq("room_code", roomCode)
+    .in("step", LEAK_STEPS)
+    .order("night", { ascending: true });
+  return ((data ?? []) as { night: number; step: string; target_id: string | null }[]).flatMap((r) => {
+    const target = engine.find((p) => p.id === r.target_id);
+    const role = r.step.slice("leak:".length) as MafiaRole;
+    return target && MAFIA_ROLES[role] ? [{ night: r.night, text: agentLeakText(target.name, role) }] : [];
+  });
+}
 
 /** اختياري المسجّل الليلة بدور معيّن (null = ما فيه) */
 async function myNightRow(admin: Admin, room: MafiaRoom, playerId: string, step: MafiaNightStep): Promise<{ target_id: string | null } | null> {
@@ -1113,6 +1173,8 @@ export async function submitMafiaNightAction(input: {
   if (step === "suicide" && target) {
     await admin.from("mafia_secrets").update({ suicide_target: target.id }).eq("player_id", me.id);
   }
+  // العميل: فئة اللي اختاره توصل المافيا الحين (قبل ما يمشي الدور — بالحماسي يلقونها أول ما يصحون)
+  if (step === "agent" && target) await ensureAgentLeak(admin, room, me.id, target);
 
   await finishStepIfAllDone(admin, room.room_code, room.phase_seq);
 
@@ -1794,7 +1856,7 @@ async function runTransition(admin: Admin, room: MafiaRoom): Promise<void> {
         return;
       }
 
-      const resolution = resolveNight(engine, actions);
+      const resolution = resolveNight(engine, actions, { agentNight: isAgentNight(room.settings, room.night_number) });
 
       const won = await guardedRoomUpdate(admin, room, {
         phase: "morning",
@@ -2044,6 +2106,9 @@ async function fillMissingActions(admin: Admin, room: MafiaRoom, step: MafiaNigh
     if (step === "suicide" && inserted && inserted.length > 0) {
       await admin.from("mafia_secrets").update({ suicide_target: targetId }).eq("player_id", p.id);
     }
+    // العميل: نفس الشي — اللي انسجّل بس يتسرّب
+    const leaked = step === "agent" && inserted && inserted.length > 0 ? engine.find((x) => x.id === targetId) : undefined;
+    if (leaked) await ensureAgentLeak(admin, room, actor.id, leaked);
   }
 }
 
@@ -2070,6 +2135,8 @@ async function botsNightTurn(admin: Admin, room: MafiaRoom): Promise<void> {
       // بوت ساحر اختار بطاقة: فئته تتغيّر مثل اللاعب الحقيقي
       const vacancy = step === "magician" && targetId ? engine.find((x) => x.id === targetId) : undefined;
       if (vacancy) await applyMagicianSwitch(admin, p.id, vacancy.role, secretOf.get(p.id)?.notes);
+      const leaked = step === "agent" && targetId ? engine.find((x) => x.id === targetId) : undefined;
+      if (leaked) await ensureAgentLeak(admin, room, p.id, leaked);
     } else {
       row = { step: decoyStep(step), target_id: pickRandom(alive.filter((x) => x.id !== p.id))?.id ?? null };
     }
@@ -2100,6 +2167,8 @@ async function botsFastNight(admin: Admin, room: MafiaRoom): Promise<void> {
       // بوت ساحر اختار بطاقة: فئته تتغيّر مثل اللاعب الحقيقي (فعلها يختاره النظام مع نهاية الليل)
       const vacancy = step === "magician" && row.target_id ? engine.find((x) => x.id === row.target_id) : undefined;
       if (vacancy) await applyMagicianSwitch(admin, p.id, vacancy.role, secretOf.get(p.id)?.notes);
+      const leaked = step === "agent" && row.target_id ? engine.find((x) => x.id === row.target_id) : undefined;
+      if (leaked) await ensureAgentLeak(admin, room, p.id, leaked);
     } else {
       row = { step: FAST_DECOY, target_id: pickRandom(alive.filter((x) => x.id !== p.id))?.id ?? null };
     }

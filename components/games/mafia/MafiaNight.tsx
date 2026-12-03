@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Loader2, Check, SkipForward, Hourglass, Crown, Moon, Shield } from "lucide-react";
+import { Loader2, Check, SkipForward, Hourglass, Crown, Moon, Shield, Lock } from "lucide-react";
 import { MAFIA_CONFIG, MAFIA_NIGHT_STEPS, MAFIA_ROLES } from "@/constants/mafia";
 import { isFastMafia, mafiaCanPassStep } from "@/lib/game/mafia-engine";
 import type { MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
@@ -18,6 +18,7 @@ const STEP_ACCENT: Record<MafiaNightStep, "red" | "emerald" | "sky" | "purple" |
   journalist: "amber",
   suicide: "orange",
   silencer: "sky",
+  agent: "red",
 };
 
 /** انتقل لي قرار القتل وشاشتي كانت على سؤال التمويه: نتجاهل الضغط هالمدة بعد ما تتبدل القائمة */
@@ -54,6 +55,7 @@ export function MafiaNightAct({ ctx }: { ctx: MafiaGameCtx }) {
         <RoleIcon role={step} className="w-12 h-12 mfx-step-icon mfx-step-pulse" />
         <p className="text-[15px] font-black text-ludn-fg/85">{MAFIA_NIGHT_STEPS[step].headline}</p>
       </div>
+      {fresh && <AgentLeakLine ctx={ctx} />}
       {!fresh ? (
         // نفس الشكل عند الكل — ما يفضح مين صاحب الدور (سطر النت الضعيف يعتمد على نت الجوال، مو على دوره)
         <Panel className="flex flex-col items-center gap-4 py-12">
@@ -88,6 +90,7 @@ function FastNightAct({ ctx }: { ctx: MafiaGameCtx }) {
       </p>
       {/* نفس السطر عند الكل — ما يفضح مين عنده مهمة */}
       {ctx.nightArming && <p className={NOTE}>المؤقت يبدأ أول ما توصل الشاشة لكل الجوالات</p>}
+      {fresh && <AgentLeakLine ctx={ctx} />}
       {!fresh ? (
         <Panel className="flex flex-col items-center gap-4 py-12">
           <Loader2 size={34} className="animate-spin text-ludn-gold" />
@@ -100,6 +103,21 @@ function FastNightAct({ ctx }: { ctx: MafiaGameCtx }) {
       )}
       <NightWaiting ctx={ctx} />
     </div>
+  );
+}
+
+/**
+ * المافيا بس: اللي سرّبه العميل الليلة (الحالة الخاصة ما تجيبه لغيرهم). سطر هادي بدون حركة ولا صوت —
+ * شاشة الليل لازم تظل قريبة من شاشات الباقين. وينحفظ بعدها بـ "رسائل لك بس"
+ */
+function AgentLeakLine({ ctx }: { ctx: MafiaGameCtx }) {
+  const text = ctx.view?.agentLeakTonight;
+  if (!text) return null;
+  return (
+    <p role="status" className="flex items-center justify-center gap-2 rounded-2xl border border-rose-700/60 bg-rose-950/60 px-3 py-2 text-center text-[14px] font-black text-rose-100">
+      <Lock size={15} className="shrink-0 text-rose-300" />
+      <span className="break-words">{text}</span>
+    </p>
   );
 }
 
@@ -153,16 +171,19 @@ export function NightWaiting({ ctx }: { ctx: MafiaGameCtx }) {
   );
 }
 
-/** بطاقة نتيجة المحقق — تطلع له بس، فوق القائمة عشان يشوفها على طول (مافيا = أحمر، مواطن = أزرق) */
-function DetectiveResult({ result }: { result: { targetName: string; isMafia: boolean } }) {
+/**
+ * بطاقة نتيجة المحقق — تطلع له بس، فوق القائمة عشان يشوفها على طول
+ * (مافيا = أحمر، العميل = أحمر غامق بأيقونته، مو مافيا = أزرق)
+ */
+function DetectiveResult({ result }: { result: { targetName: string; isMafia: boolean; agent?: boolean } }) {
+  const bg = result.isMafia ? "bg-red-600" : result.agent ? "bg-rose-900 border border-rose-500/60" : "bg-sky-700";
   return (
-    <div
-      className={`mb-3 p-4 rounded-2xl text-center animate-in zoom-in-50 ${result.isMafia ? "bg-red-600" : "bg-sky-700"}`}
-    >
-      <RoleIcon role={result.isMafia ? "mafia" : "citizen"} className="w-14 h-14 mx-auto mb-1.5" />
+    <div className={`mb-3 p-4 rounded-2xl text-center animate-in zoom-in-50 ${bg}`}>
+      <RoleIcon role={result.isMafia ? "mafia" : result.agent ? "agent" : "citizen"} className="w-14 h-14 mx-auto mb-1.5" />
       <p className="text-xl font-black">
-        {result.targetName} {result.isMafia ? "مافيا!" : "مو مافيا"}
+        {result.targetName} {result.isMafia ? "مافيا!" : result.agent ? "عميل!" : "مو مافيا"}
       </p>
+      {result.agent && <p className="mt-1 text-xs font-bold text-rose-100/90">يشتغل مع المافيا — والصبح ينعلن «تحقيق فاشل»</p>}
     </div>
   );
 }
@@ -233,6 +254,11 @@ function MafiaTaskCard({ ctx, task }: { ctx: MafiaGameCtx; task: MafiaTask }) {
               ما تقدر تختار نفس هدفك الليلة اللي قبل
             </p>
           )}
+          {task.step === "agent" && (
+            <p className={`${NOTE} -mt-1 mb-2.5`}>
+              فئته توصل لكل المافيا الليلة — بدون اسمك
+            </p>
+          )}
         </>
       )}
 
@@ -258,6 +284,7 @@ function MafiaTaskCard({ ctx, task }: { ctx: MafiaGameCtx; task: MafiaTask }) {
               : " — صرت " + chosenName + " من الحين، ومهمتك تجيك هذي الليلة")}
           {task.step === "journalist" && chosenName && " — النتيجة تطلع مع الصباح"}
           {task.step === "silencer" && chosenName && " — يُعلن في الصباح"}
+          {task.step === "agent" && chosenName && " — فئته وصلت للمافيا"}
         </p>
       ) : (
         <>

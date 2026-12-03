@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { addMafiaBots, devGetMafiaRoles, type MafiaMyView, type MafiaTask } from "@/actions/mafia";
-import { MAFIA_SKIP_KEY, isFastMafia, isSecretVote, mafiaStepsTonight, silencedPlayerId } from "@/lib/game/mafia-engine";
+import { MAFIA_SKIP_KEY, isAgentNight, isFastMafia, isSecretVote, mafiaStepsTonight, silencedPlayerId } from "@/lib/game/mafia-engine";
 import { MAFIA_CONFIG } from "@/constants/mafia";
 import { serverNow, startCountdown, useServerClock, whenServerClockReady } from "@/lib/game/server-clock";
 import { getMafiaSoundTiming, playMafiaSound, unlockMafiaAudio, type MafiaSound } from "@/lib/game/mafia-sounds";
@@ -35,6 +35,7 @@ const STEP_DONE_CUE: Record<MafiaNightStep, Cue> = {
   journalist: ["camera", "flash"],
   suicide: ["tick"],
   silencer: ["tick"],
+  agent: ["tick"],
 };
 
 const ANNOUNCEMENT_CUE: Partial<Record<MafiaAnnouncementKind, Cue>> = {
@@ -597,6 +598,25 @@ export function useMafiaGame(
       if (!fired) lastAdvance.current.busy = false;
     };
   }, [room, secondsLeft, token, clockReady]);
+
+  /**
+   * العميل بالسريع: فئة اللي اختاره تطلع على جوالات المافيا أول ما يأكد اختياره. اختياره يحدّث عدد
+   * "اختار كذا من كذا" بالغرفة (يوصل الكل)، فجوال المافيا يجيب حالته الخاصة مع كل تغيّر بالعدد بليلة
+   * العميل (الفردية) بس. الطلب نفسه ما يشوفه أحد، والعدد عام أصلاً — ما يكشف شي.
+   */
+  const leakWatch =
+    room &&
+    room.phase === "night_act" &&
+    isFastMafia(room.settings) &&
+    view?.me.role === "mafia" &&
+    view.me.alive &&
+    isAgentNight(room.settings, room.night_number) &&
+    !view.agentLeakTonight
+      ? `${room.phase_seq}:${room.night_ready?.night === room.night_number ? room.night_ready.done : -1}`
+      : null;
+  useEffect(() => {
+    if (leakWatch !== null) void fetchView();
+  }, [leakWatch, fetchView]);
 
   // النمط السريع: الليل بدأ بس مؤقته ما بدأ — ننتظر كل أصحاب المهام يوصلهم دورهم (بحد أقصى)
   const nightArming = Boolean(

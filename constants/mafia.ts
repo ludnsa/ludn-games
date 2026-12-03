@@ -171,6 +171,17 @@ export const MAFIA_ROLES: Record<MafiaRole, MafiaRoleDef> = {
     art: "sheikh",
     glow: "#d4a537",
   },
+  agent: {
+    key: "agent",
+    label: "العميل",
+    // يفوز مع المافيا، بس ما ينحسب من عددهم (checkWinner يعد المافيا بس)، وما يعرفهم وهم ما يعرفونه
+    team: "mafia",
+    description:
+      "يفوز مع المافيا، بس ما يعرفهم وهم ما يعرفونه، وما يقتل. بالليالي الفردية يختار لاعب، وفئته توصل للمافيا بنفس الليلة.",
+    accent: "from-rose-800 to-zinc-900",
+    art: "agent",
+    glow: "#e11d48",
+  },
 };
 
 /** صور الأدوار: البطاقة كاملة (فيها اسم الدور) والأيقونة الدائرية بدون كلام */
@@ -200,7 +211,7 @@ export const MAFIA_VOTE_MODES: readonly { key: MafiaVoteMode; label: string; hin
  * المصدر الوحيد لها: منها نوع MafiaOptionalRole (types)، وتحقق الإعدادات وحدها الأعلى (lib/schemas.ts).
  * فئة جديدة: تنضاف هنا، والأنواع تطلب الباقي (MAFIA_ROLES وصورها وشرحها…).
  */
-export const MAFIA_OPTIONAL_ROLES = ["magician", "journalist", "soldier", "suicide", "silencer", "sheikh"] as const;
+export const MAFIA_OPTIONAL_ROLES = ["magician", "journalist", "soldier", "suicide", "silencer", "sheikh", "agent"] as const;
 
 /**
  * ترتيب أدوار الليل. الجندي ما له دور بالليل لأن درعه تلقائي، والشيخ دوره بالنهار.
@@ -210,6 +221,8 @@ export const MAFIA_OPTIONAL_ROLES = ["magician", "journalist", "soldier", "suici
 export const MAFIA_NIGHT_ORDER: readonly MafiaNightStep[] = [
   "magician",
   "doctor",
+  // العميل يصحى قبل المافيا: اللي سرّبه يلقونه لما يصحون
+  "agent",
   "mafia",
   "suicide",
   "detective",
@@ -243,6 +256,8 @@ export const MAFIA_STEP_RULES: Record<MafiaNightStep, MafiaStepRule> = {
   detective: { core: true },
   journalist: { canPass: true, spendable: true },
   silencer: {},
+  // العميل: الليالي الفردية بس (بالزوجية ياخذ سؤال التمويه مثل الكل)
+  agent: { nights: "odd" },
 };
 
 export interface MafiaNightStepDef {
@@ -289,6 +304,11 @@ export const MAFIA_NIGHT_STEPS: Record<MafiaNightStep, MafiaNightStepDef> = {
     headline: "المسكت يختار مين يسكّت...",
     prompt: "مين يكون ممنوع من الكلام بكرة؟",
     doneText: "المسكت اختار",
+  },
+  agent: {
+    headline: "العميل يختار مين يسرّب...",
+    prompt: "مين تسرّب فئته للمافيا؟",
+    doneText: "العميل سرّب معلومة",
   },
 };
 
