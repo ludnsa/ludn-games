@@ -1213,11 +1213,11 @@ export function useMafiaGame(
 
   const actKey = useRef<string | null>(null);
   const act = useCallback(
-    async (targetId: string | null, card?: string | null) => {
-      if (phaseSeq === undefined) return;
+    async (targetId: string | null, card?: string | null): Promise<boolean | null> => {
+      if (phaseSeq === undefined) return null;
       const step = taskStepRef.current ?? "";
       const key = `${phaseSeq}:${step}`;
-      if (actKey.current === key) return;
+      if (actKey.current === key) return null;
       actKey.current = key;
       unlockMafiaAudio();
       setError("");
@@ -1234,6 +1234,7 @@ export function useMafiaGame(
         setError(res.error);
       }
       await fetchView();
+      return !res || res.success;
     },
     [roomCode, token, fetchView, phaseSeq, sendPick]
   );

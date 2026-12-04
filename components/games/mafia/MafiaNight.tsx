@@ -13,9 +13,11 @@ import {
   DetectiveResultCard,
   MagicianCards,
   MagicianMelt,
+  magicianPickOf,
   NightIntro,
   NightIntroStrip,
   parseAgentLeak,
+  rememberMagicianPick,
   roleFromLabel,
   StepDoneScene,
   type DetectiveResultData,
@@ -93,6 +95,9 @@ export function MafiaNightAct({ ctx }: { ctx: MafiaGameCtx }) {
 function FastNightAct({ ctx }: { ctx: MafiaGameCtx }) {
   const { room, view } = ctx;
   if (!room) return null;
+  // الساحر اختار بطاقة: الذوبان (12) فوق مهمته الجديدة لبقية الليل
+  const magKey = `mag:${ctx.roomCode}:${room.night_number}`;
+  const magRole = magicianPickOf(magKey);
   const task = view?.task ?? null;
   // نفس السبب اللي بالحماسي: ما نعرض سؤال التمويه لين نعرف إذا عندي مهمة
   const fresh = view?.phaseSeq === room.phase_seq;
@@ -100,6 +105,7 @@ function FastNightAct({ ctx }: { ctx: MafiaGameCtx }) {
   return (
     <div className="flex flex-col gap-3">
       {ctx.nightIntro && <NightIntroStrip />}
+      {magRole && <MagicianMelt role={magRole} seenKey={magKey} />}
       <p className="flex items-center justify-center gap-2 text-[15px] font-black text-ludn-fg/85">
         <Moon size={20} className="shrink-0 text-indigo-300" /> الكل يختار الحين بنفس الوقت…
       </p>
@@ -228,7 +234,7 @@ function MafiaTaskCard({ ctx, task }: { ctx: MafiaGameCtx; task: MafiaTask }) {
     task.step === "magician"
       ? task.options.map((o) => ({ id: o.id, label: o.name, role: roleFromLabel(o.name) }))
       : null;
-  const cardsOk = magicianCards?.every((c) => c.role !== null) ? (magicianCards as { id: string; label: string; role: MafiaRole }[]) : null;
+  const cardsOk = magicianCards?.length && magicianCards.every((c) => c.role !== null) ? (magicianCards as { id: string; label: string; role: MafiaRole }[]) : null;
   const chosenRole = chosenName ? roleFromLabel(chosenName) : null;
   const detectiveResult = task.step === "detective" ? ctx.view?.detectiveResult : null;
   // الساحر: لو فاضية فئة وحدة نسأله عنها مباشرة، ولو أكثر يختار
@@ -363,6 +369,13 @@ function MagicianFastCard({ ctx, task }: { ctx: MafiaGameCtx; task: MafiaTask })
   const soldier = card?.role === "soldier";
   const roleStep = card && !soldier ? (card.role as MafiaNightStep) : null;
   const chosen = task.locked && card ? card.options.find((o) => o.id === task.selectedId) : undefined;
+  // اختار البطاقة (والشخص أو الدرع): ينحفظ للذوبان فوق مهمته الجديدة، ويتمسح لو ما وصل
+  const magKey = `mag:${ctx.roomCode}:${ctx.room?.night_number ?? 0}`;
+  const pickCard = async (targetId: string | null, c: { id: string; role: MafiaRole }) => {
+    rememberMagicianPick(magKey, c.role);
+    const ok = await ctx.act(targetId, c.id);
+    if (ok === false) rememberMagicianPick(magKey, null);
+  };
 
   const cardLine = (c: { label: string; role: string }) =>
     c.role === "soldier" ? `صرت ${c.label}؟ خذ درعك` : `صرت ${c.label}، ${CARD_PROMPT[c.role as MafiaNightStep]}`;
@@ -373,10 +386,6 @@ function MagicianFastCard({ ctx, task }: { ctx: MafiaGameCtx; task: MafiaTask })
     <Panel>
       <h2 className={`${H_PROMPT} mb-2`}>{prompt}</h2>
 
-      {task.locked && card && (
-        <MagicianMelt role={card.role} seenKey={`mag:${ctx.roomCode}:${ctx.room?.night_number ?? 0}`} />
-      )}
-
       {!single && !task.locked && (
         <MagicianCards cards={cards.map((c) => ({ id: c.id, role: c.role, label: c.label }))} selectedId={pickedCard} disabled={ctx.busy} onPick={setPickedCard} />
       )}
@@ -385,7 +394,7 @@ function MagicianFastCard({ ctx, task }: { ctx: MafiaGameCtx; task: MafiaTask })
       {card && !single && !task.locked && <p className="text-center text-[15px] font-black mb-2">{cardLine(card)}</p>}
 
       {card && soldier && (
-        <button type="button" disabled={task.locked || ctx.busy} onClick={() => ctx.act(null, card.id)} className={`${BTN_GOLD} mt-1`}>
+        <button type="button" disabled={task.locked || ctx.busy} onClick={() => pickCard(null, card)} className={`${BTN_GOLD} mt-1`}>
           <Shield size={20} /> خذ الدرع
         </button>
       )}
@@ -395,7 +404,7 @@ function MagicianFastCard({ ctx, task }: { ctx: MafiaGameCtx; task: MafiaTask })
           selectedId={task.locked ? task.selectedId : null}
           disabled={task.locked || ctx.busy}
           accent={STEP_ACCENT[roleStep]}
-          onPick={(id) => ctx.act(id, card.id)}
+          onPick={(id) => pickCard(id, card)}
         />
       )}
 
