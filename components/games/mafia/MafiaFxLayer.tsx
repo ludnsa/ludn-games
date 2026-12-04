@@ -3,7 +3,9 @@
 /* eslint-disable @next/next/no-img-element */
 import React, { useEffect, useState } from "react";
 import { subscribeMafiaFx, type MafiaFxEvent, type MafiaFxKind } from "@/lib/game/mafia-fx";
-import { MAFIA_BACKGROUNDS } from "@/constants/mafia";
+import { MAFIA_BACKGROUNDS, mafiaCardSrc, mafiaIconSrc } from "@/constants/mafia";
+import { NameCard } from "./MafiaParts";
+import { Brackets, HexShield, RuneCircle, SplitCard } from "./MafiaNightFx";
 import "./mafia-fx.css";
 
 /** غلاف شاشة اللعبة كاملة (MafiaApp) */
@@ -40,8 +42,308 @@ export default function MafiaFxLayer() {
 
 type SceneProps = { fx: MafiaFxEvent };
 
+/** عرض البطاقة بالمشاهد الكبيرة */
+const CARD_W = "min(52vw, 210px, 27dvh)";
+
+/** العنوان والسطر تحته: يطلعون عند --cap-at (جزء من طول المشهد) */
+function Caption({ small, title, sub, tone = "gold" }: { small?: string; title?: string; sub?: string; tone?: string }) {
+  return (
+    <div className={`mfx-cap mfx-tone-${tone}`}>
+      {small && <span className="mfx-cap-small">{small}</span>}
+      {title && <p className="mfx-cap-title">{title}</p>}
+      {sub && <p className="mfx-cap-sub">{sub}</p>}
+    </div>
+  );
+}
+
+/** ستايل المشهد: عرض البطاقة ولحظة طلوع العنوان */
+const sceneStyle = (capAt: number, extra: Record<string, string> = {}) =>
+  ({ "--cw": CARD_W, "--cap-at": capAt, ...extra }) as React.CSSProperties;
+
+/** 02 الاغتيال (والمنشئ ذبح الممنوع أو الغشاش): الشق على بطاقة الاسم — والضحية على بطاقة فئته هو */
+function KillScene({ fx }: SceneProps) {
+  const d = fx.data;
+  const personal = fx.kind === "victim" || fx.kind === "victim_hushed" || fx.kind === "victim_cheat";
+  const card =
+    fx.kind === "victim" && d.role ? (
+      <img src={mafiaCardSrc(d.role)} alt="" draggable={false} className="mfx-st-role" />
+    ) : (
+      <NameCard name={d.name} me={personal} width={CARD_W} />
+    );
+  return (
+    <div className="mfx-st" style={sceneStyle(0.42, { "--cut": "calc(var(--len) * 0.31)" })}>
+      <span className="mfx-glow mfx-glow-red" />
+      <div className="mfx-st-card">
+        <div className="mfx-shake">
+          <SplitCard>{card}</SplitCard>
+          {d.icon && <img src={mafiaIconSrc(d.icon)} alt="" className="mfx-st-badge" />}
+        </div>
+      </div>
+      <Caption
+        small={fx.kind === "kill" ? "تم الاغتيال" : undefined}
+        title={personal ? d.title : d.text}
+        sub={personal ? d.sub : undefined}
+        tone="red"
+      />
+    </div>
+  );
+}
+
+/** 04 الحماية: الضربة ترتد عن درع سداسي حول بطاقة اسمه — وعلى جواله "أنت" وشارة الطبيب */
+function SavedScene({ fx }: SceneProps) {
+  const d = fx.data;
+  const me = fx.kind === "escaped";
+  return (
+    <div className="mfx-st" style={sceneStyle(0.42)}>
+      <div className="mfx-st-card">
+        <span className="mfx-strike mfx-strike-saved" />
+        <NameCard name={d.name} me={me} width={CARD_W}>
+          <span className="mfx-rim" />
+        </NameCard>
+        <HexShield className="mfx-st-hex" />
+        <span className="mfx-wave mfx-wave-a" />
+        <span className="mfx-wave mfx-wave-b" />
+        <span className="mfx-bounce mfx-bounce-0" />
+        <span className="mfx-bounce mfx-bounce-1" />
+        {me && (
+          <span className="mfx-st-medal">
+            <img src={mafiaIconSrc("doctor")} alt="" />
+          </span>
+        )}
+      </div>
+      <Caption title={me ? d.title : d.text} sub={me ? d.sub : undefined} tone="green" />
+    </div>
+  );
+}
+
+/** درع الجندي (القطع الثلاث بنفس الرسمة، كل وحدة بقصها) */
+function ShieldArt() {
+  return (
+    <svg viewBox="0 0 210 260" className="mfx-shield-art">
+      <defs>
+        <linearGradient id="mfx-shield-g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#7c8f4e" />
+          <stop offset="1" stopColor="#2f3a1f" />
+        </linearGradient>
+      </defs>
+      <path d="M105 8 L196 40 L190 150 Q178 214 105 252 Q32 214 20 150 L14 40 Z" fill="url(#mfx-shield-g)" stroke="#cfd6bf" strokeWidth="6" />
+      <path d="M62 120 L105 92 L148 120 M62 150 L105 122 L148 150" fill="none" stroke="#cfd6bf" strokeWidth="8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/**
+ * 13 درع الجندي: الضربة تصطدم بالدرع، يتشقق وينكسر قطع، وبطاقة اسمه تنقلب لبطاقة الجندي (لأنه انكشف) —
+ * وعلى جواله بطاقته هو والنص الخاص. نفس المشهد للذبح والطلقة والانفجار.
+ */
+function SoldierScene({ fx }: SceneProps) {
+  const d = fx.data;
+  const me = fx.kind === "soldier_me";
+  return (
+    <div className="mfx-st" style={sceneStyle(0.52, { "--flip-at": "calc(var(--wait) + var(--len) * 0.46)" })}>
+      {!me && <span className="mfx-glow mfx-glow-olive" />}
+      <div className="mfx-st-card">
+        <span className="mfx-strike mfx-strike-sol" />
+        {me ? (
+          <img src={mafiaCardSrc("soldier")} alt="" draggable={false} className="mfx-st-role" />
+        ) : (
+          <div className="mfx-st-flipbox">
+            <div className="mfx-flip mfx-flip-go">
+              <div className="mfx-flip-inner">
+                <div className="mfx-flip-face mfx-flip-front">
+                  <NameCard name={d.name} width={CARD_W} />
+                </div>
+                <div className="mfx-flip-face mfx-flip-back mfx-flip-olive">
+                  <img src={mafiaCardSrc("soldier")} alt="" draggable={false} />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+        <div className="mfx-shield">
+          {["a", "b", "c"].map((k) => (
+            <div key={k} className={`mfx-shield-pc mfx-shield-${k}`}>
+              <ShieldArt />
+            </div>
+          ))}
+          <svg viewBox="0 0 210 260" className="mfx-shield-crack">
+            <polyline points="105,60 96,96 112,118 98,150 108,176" />
+            <polyline points="112,118 140,128" />
+          </svg>
+        </div>
+        {[0, 1, 2].map((i) => (
+          <span key={i} className={`mfx-ysp mfx-ysp-${i}`} />
+        ))}
+      </div>
+      <Caption title={me ? d.title : d.text} sub={me ? d.sub : undefined} tone="olive" />
+    </div>
+  );
+}
+
+/** 05 المسكت: موجة الصوت تنقطع، والبطاقة تطفي، وشريط "ممنوع من الكلام" (بدون صوت) */
+function SilenceScene({ fx }: SceneProps) {
+  const d = fx.data;
+  const me = fx.kind === "silence_me";
+  return (
+    <div className="mfx-st" style={sceneStyle(0.46)}>
+      <div className="mfx-st-card">
+        <NameCard name={d.name} me={me} width={CARD_W}>
+          <span className="mfx-talk">
+            {Array.from({ length: 9 }, (_, i) => (
+              <i key={i} style={{ animationDelay: `${(i % 5) * 0.07}s` }} />
+            ))}
+          </span>
+          <span className="mfx-flat" />
+          <span className="mfx-dim" />
+        </NameCard>
+        <span className="mfx-implode" />
+        {!d.died && (
+          <div className="mfx-band">
+            <img src={mafiaIconSrc("silencer")} alt="" />
+            <span>ممنوع من الكلام</span>
+          </div>
+        )}
+      </div>
+      <Caption title={me ? d.title : d.text} sub={me ? d.sub : undefined} tone="sky" />
+    </div>
+  );
+}
+
+/** 03 الصباح: ختم صغير على أيقونة المحقق ("تحقيق صحيح" أحمر، "تحقيق فاشل" أزرق) */
+function InvestigateScene({ fx }: SceneProps) {
+  const hit = fx.kind === "investigate_hit";
+  return (
+    <div className={`mfx-st ${hit ? "mfx-inv-hit" : "mfx-inv-miss"}`} style={sceneStyle(0.5)}>
+      <div className="mfx-st-card">
+        <div className="mfx-inv-disc">
+          <img src={mafiaIconSrc("detective")} alt="" />
+          <span className="mfx-scan mfx-scan-inv" />
+          <Brackets />
+        </div>
+        <span className="mfx-inv-stamp">{hit ? "تحقيق صحيح" : "تحقيق فاشل"}</span>
+      </div>
+      <Caption title={fx.data.text} tone={hit ? "red" : "blue"} />
+    </div>
+  );
+}
+
+/** 12 الصباح: دائرة سحر وبطاقة "؟" تلف (الفئة ما تنكشف) */
+function MagicScene({ fx }: SceneProps) {
+  return (
+    <div className="mfx-st" style={sceneStyle(0.42)}>
+      <div className="mfx-st-card">
+        <div className="mfx-magic">
+          <RuneCircle className="mfx-magic-runes" />
+          {[0, 1, 2].map((i) => (
+            <span key={i} className={`mfx-orbit mfx-orbit-${i}`}>
+              <i />
+            </span>
+          ))}
+          <div className="mfx-qcard">
+            <span className="mfx-qface">؟</span>
+            <span className="mfx-qface mfx-qback">؟</span>
+          </div>
+          <img src={mafiaIconSrc("magician")} alt="" className="mfx-magic-icon" />
+        </div>
+      </div>
+      <Caption title={fx.data.text} tone="purple" />
+    </div>
+  );
+}
+
+/** الصحفي: فلاش، وبعده بطاقة اللي انكشف مثل صورة صحفية (نفس منطق الإعلان: الجوكر = بطاقة المواطن) */
+function JournalistScene({ fx }: SceneProps) {
+  const d = fx.data;
+  return (
+    <div className="mfx-st" style={sceneStyle(0.42)}>
+      <span className="mfx-glow mfx-glow-white" />
+      <div className="mfx-st-card">
+        {d.role ? (
+          <figure className="mfx-photo">
+            <img src={mafiaCardSrc(d.role)} alt="" draggable={false} />
+            {d.name && <figcaption>{d.name}</figcaption>}
+          </figure>
+        ) : (
+          <img src={mafiaIconSrc("journalist")} alt="" className="mfx-photo-solo" />
+        )}
+        {d.role && <img src={mafiaIconSrc("journalist")} alt="" className="mfx-photo-cam" />}
+      </div>
+      <Caption title={d.text} tone="amber" />
+    </div>
+  );
+}
+
+/** 08 انفجار المنتقم: نبض، انفجار وموجات وشرار ودخان، والمنتقم ينكشف، والهدف يحترق لو مات */
+function BombScene({ fx }: SceneProps) {
+  const d = fx.data;
+  return (
+    <div className="mfx-st" style={sceneStyle(0.46)}>
+      <div className="mfx-st-card">
+        <div className="mfx-quake">
+          <div className="mfx-boom">
+            <img src={mafiaIconSrc("suicide")} alt="" className="mfx-boom-beat" />
+            <span className="mfx-core" />
+            {[0, 1, 2].map((i) => (
+              <span key={i} className={`mfx-shock mfx-shock-${i}`} />
+            ))}
+            {[0, 1, 2, 3, 4].map((i) => (
+              <span key={i} className={`mfx-ember2 mfx-ember2-${i}`} />
+            ))}
+            <span className="mfx-bsmoke" />
+            <img src={mafiaIconSrc("suicide")} alt="" className="mfx-boom-reveal" />
+          </div>
+          {d.name && (
+            <span className={`mfx-chip ${d.fate === "killed" ? "mfx-chip-burn" : ""}`}>
+              <svg viewBox="0 0 120 140" aria-hidden>
+                <circle cx="60" cy="44" r="26" />
+                <path d="M14 134c4-34 22-50 46-50s42 16 46 50" />
+              </svg>
+              {d.name}
+            </span>
+          )}
+        </div>
+      </div>
+      <Caption title={d.text} tone="orange" />
+    </div>
+  );
+}
+
+/** هدف المنتقم اللي مات: رسالة الضحية مثل قبل (الشاشة الحمرا والأيقونة) */
+function VictimClassicScene({ fx }: SceneProps) {
+  const d = fx.data;
+  return (
+    <div className="mfx-st mfx-st-full">
+      <span className="mfx-glow mfx-glow-white mfx-glow-quick" />
+      <div className="mfx-victim-bg" />
+      <div className="mfx-victim">
+        <img src={mafiaIconSrc(d.role ?? "suicide")} alt="" className="mfx-victim-icon" />
+        <span className="mfx-victim-title">{d.title}</span>
+        <span className="mfx-victim-sub">{d.sub}</span>
+      </div>
+    </div>
+  );
+}
+
 /** المشاهد حسب نوع المؤثر */
-const SCENES: Partial<Record<MafiaFxKind, (props: SceneProps) => React.ReactNode>> = {};
+const SCENES: Partial<Record<MafiaFxKind, (props: SceneProps) => React.ReactNode>> = {
+  kill: KillScene,
+  victim: KillScene,
+  hushed: KillScene,
+  victim_hushed: KillScene,
+  victim_cheat: KillScene,
+  saved: SavedScene,
+  escaped: SavedScene,
+  soldier: SoldierScene,
+  soldier_me: SoldierScene,
+  silence: SilenceScene,
+  silence_me: SilenceScene,
+  investigate_hit: InvestigateScene,
+  investigate_miss: InvestigateScene,
+  magic: MagicScene,
+  journalist: JournalistScene,
+  bomb: BombScene,
+  victim_bomb: VictimClassicScene,
+};
 
 /**
  * غلاف المشهد: خلفية غامقة تظهر وتختفي، والمشهد بالنص. --len = طول المشهد، وكل الحركات داخله
@@ -52,7 +354,7 @@ function FxScene({ fx }: SceneProps) {
   if (!Scene) return null;
   return (
     <div
-      className={`mfx-scene ${fx.reduced ? "mfx-rm" : ""}`}
+      className={`mfx-sc ${fx.reduced ? "mfx-rm" : ""}`}
       style={{ "--len": `${fx.length}s`, "--wait": `${fx.delay}s` } as React.CSSProperties}
     >
       <Scene fx={fx} />

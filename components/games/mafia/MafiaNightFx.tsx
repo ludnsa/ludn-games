@@ -160,7 +160,7 @@ export function StepDoneScene({ step, animate }: { step: MafiaNightStep; animate
 }
 
 /** زوايا المسح الذهبية حول البطاقة */
-function Brackets() {
+export function Brackets() {
   return (
     <span aria-hidden className="mfx-brackets">
       <i />

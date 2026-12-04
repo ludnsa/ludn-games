@@ -3,11 +3,33 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { addMafiaBots, devGetMafiaRoles, type MafiaMyView, type MafiaTask } from "@/actions/mafia";
-import { MAFIA_SKIP_KEY, isAgentNight, isFastMafia, isJokerWin, isSecretVote, mafiaStepsTonight, silencedPlayerId } from "@/lib/game/mafia-engine";
-import { MAFIA_CONFIG } from "@/constants/mafia";
+import {
+  MAFIA_SKIP_KEY,
+  avengerBlastAnnouncementText,
+  isAgentNight,
+  isFastMafia,
+  isJokerWin,
+  isSecretVote,
+  journalistAnnouncementText,
+  journalistLabel,
+  mafiaStepsTonight,
+  savedAnnouncementText,
+  silenceAnnouncementText,
+  silencedPlayerId,
+  soldierAnnouncementText,
+} from "@/lib/game/mafia-engine";
+import { MAFIA_CONFIG, MAFIA_ROLES } from "@/constants/mafia";
 import { serverNow, startCountdown, useServerClock, whenServerClockReady } from "@/lib/game/server-clock";
 import { getMafiaSoundTiming, playMafiaSound, unlockMafiaAudio, type MafiaSound } from "@/lib/game/mafia-sounds";
-import { cueMafia, mafiaSoundSync, playMafiaSoundIn, STEP_DONE_KEY, type MafiaFxKind } from "@/lib/game/mafia-fx";
+import {
+  cueMafia,
+  mafiaSoundSync,
+  MORNING_FX_SECONDS,
+  playMafiaSoundIn,
+  STEP_DONE_KEY,
+  type MafiaFxData,
+  type MafiaFxKind,
+} from "@/lib/game/mafia-fx";
 import type {
   MafiaAnnouncement,
   MafiaAnnouncementKind,
@@ -25,8 +47,6 @@ export interface MafiaSession {
   host?: boolean;
 }
 
-type Cue = [MafiaSound, MafiaFxKind?];
-
 /**
  * شاشة نهاية كل دور بالحماسي (نفسها عند الكل): الصوت الحالي لكل دور. المؤثر نفسه داخل الشاشة
  * (MafiaNightDone)، والصوت يتزامن مع لحظته المفتاحية (STEP_DONE_KEY).
@@ -42,33 +62,160 @@ export const STEP_DONE_SOUND: Record<MafiaNightStep, MafiaSound> = {
   agent: "tick",
 };
 
-const ANNOUNCEMENT_CUE: Partial<Record<MafiaAnnouncementKind, Cue>> = {
-  kill: ["horror"],
-  saved: ["heal"],
-  soldier: ["shield"],
-  bomb: ["bomb"],
-  investigate_hit: ["dramatic"],
-  investigate_miss: ["womp"],
-  magic: ["magic"],
-  journalist: ["camera"],
+/** مؤثر الصباح لكل إعلان وصوته الحالي (المسكت بدون صوت مثل قبل). الباقي سطر هادي بدون مؤثر */
+const MORNING_FX: Partial<Record<MafiaAnnouncementKind, [MafiaSound | null, MafiaFxKind]>> = {
+  kill: ["horror", "kill"],
+  saved: ["heal", "saved"],
+  soldier: ["shield", "soldier"],
+  bomb: ["bomb", "bomb"],
+  investigate_hit: ["dramatic", "investigate_hit"],
+  investigate_miss: ["womp", "investigate_miss"],
+  magic: ["magic", "magic"],
+  journalist: ["camera", "journalist"],
+  silence: [null, "silence"],
 };
 
+/** المؤثرات الكبيرة بالصباح: كل واحد حوالي 3.5 ثانية، بالترتيب بدون تداخل (ومعه هامش تأخير المزامنة) */
+const MORNING_START_MS = 900;
+const MORNING_SLOT_MS = Math.round(MORNING_FX_SECONDS * 1000) + 400;
+const MORNING_QUIET_MS = 1200;
+
+/** المنتقم المذبوح فجّر نفسه وهدفه نجا (بدون معرّف اللاعب): بعد الانفجار، الحماية أو درع الجندي على الهدف */
+const bombBlocked = (a: MafiaAnnouncement) => a.kind === "bomb" && !a.targetId;
+
+function morningSlotMs(a: MafiaAnnouncement): number {
+  if (!MORNING_FX[a.kind]) return MORNING_QUIET_MS;
+  return bombBlocked(a) ? MORNING_SLOT_MS * 2 : MORNING_SLOT_MS;
+}
+
 /**
- * متى تطلع كل نتيجة من نتائج الصباح (بالملي ثانية من بداية الصباح).
- * كل نتيجة تنتظر صوت اللي قبلها يخلص تقريباً، فالرعب ما يتداخل مع التحقيق.
- * MafiaMorning يستخدم نفس الجدول للحركة، فالنص والصوت يطلعون مع بعض.
+ * متى تطلع كل نتيجة من نتائج الصباح (بالملي ثانية من بداية الصباح): كل مؤثر بوقته، واللي بعده يبدأ بعد ما يخلص.
+ * MafiaMorning يستخدم نفس الجدول لظهور السطور، فالسطر والمؤثر والصوت يطلعون مع بعض.
  */
 export function mafiaMorningSchedule(announcements: MafiaAnnouncement[]): number[] {
   const schedule: number[] = [];
-  let at = 900;
+  let at = MORNING_START_MS;
   announcements.forEach((a) => {
     schedule.push(at);
-    const cue = ANNOUNCEMENT_CUE[a.kind];
-    const secs = cue ? getMafiaSoundTiming(cue[0]).duration : 0;
-    at += Math.min(4500, Math.max(1800, secs * 850));
+    at += morningSlotMs(a);
   });
   return schedule;
 }
+
+/** أنا (للنسخ الخاصة) وأسماء اللاعبين (للإعلانات اللي فيها اسم بدون معرّف) */
+interface MorningWho {
+  id: string | null;
+  name: string | null;
+  role: MafiaRole | null;
+  nameOf: (id: string | null | undefined) => string;
+  names: string[];
+}
+
+/** كل الفئات اللي ممكن يكتبها الصحفي (الجوكر = "مواطن") */
+const JOURNALIST_LABELS = Array.from(new Set((Object.keys(MAFIA_ROLES) as MafiaRole[]).map((r) => journalistLabel(r))));
+const ROLE_BY_LABEL = new Map((Object.keys(MAFIA_ROLES) as MafiaRole[]).map((r) => [MAFIA_ROLES[r].label, r] as const));
+
+export interface MafiaFxCue {
+  at: number;
+  sound: MafiaSound | null;
+  fx: MafiaFxKind;
+  data: MafiaFxData;
+}
+
+/**
+ * مؤثرات الصباح بالترتيب: العامة نفسها عند الكل، والنسخة الخاصة على جوال الشخص المعني بس —
+ * الضحية (معرّفه بالإعلان)، واللي انحمى أو الجندي (مقارنة حرفية للنص بدالة النص نفسها مع اسمي).
+ * لو ما تطابق: المؤثر العام بس، واللعبة تكمّل عادي.
+ */
+export function mafiaMorningCues(announcements: MafiaAnnouncement[], who: MorningWho): MafiaFxCue[] {
+  const schedule = mafiaMorningSchedule(announcements);
+  const nameBy = (match: (n: string) => boolean) => who.names.find(match) ?? null;
+  const cues: MafiaFxCue[] = [];
+  announcements.forEach((a, i) => {
+    const spec = MORNING_FX[a.kind];
+    if (!spec) return;
+    const at = schedule[i];
+    const [sound, kind] = spec;
+    const text = a.text;
+    switch (a.kind) {
+      case "kill": {
+        const name = who.nameOf(a.targetId);
+        if (a.targetId && a.targetId === who.id && who.role) {
+          cues.push({ at, sound, fx: "victim", data: { name, role: who.role, title: "المافيا ذبحوك!", sub: "يا حرام… طلعت من اللعبة" } });
+        } else cues.push({ at, sound, fx: kind, data: { name, text } });
+        return;
+      }
+      case "saved": {
+        if (who.name && text === savedAnnouncementText(who.name)) {
+          cues.push({ at, sound, fx: "escaped", data: { name: who.name, title: "المافيا حاولوا يذبحونك!", sub: "بس فكك الله" } });
+        } else cues.push({ at, sound, fx: kind, data: { name: nameBy((n) => text === savedAnnouncementText(n)) ?? undefined, text } });
+        return;
+      }
+      case "soldier": {
+        if (who.name && text === soldierAnnouncementText(who.name)) {
+          cues.push({ at, sound, fx: "soldier_me", data: { name: who.name, ...SOLDIER_ME } });
+        } else cues.push({ at, sound, fx: kind, data: { name: nameBy((n) => text === soldierAnnouncementText(n)) ?? undefined, text } });
+        return;
+      }
+      case "silence": {
+        const name = who.nameOf(a.targetId);
+        const died = Boolean(name) && text === silenceAnnouncementText(name, true);
+        if (a.targetId && a.targetId === who.id && !died) {
+          cues.push({ at, sound, fx: "silence_me", data: { name, title: "أنت ممنوع من الكلام اليوم!", sub: "إذا تكلمت ينقتل — بس تقدر تصوّت عادي" } });
+        } else cues.push({ at, sound, fx: kind, data: { name, text, died } });
+        return;
+      }
+      case "journalist": {
+        let hit: { name: string; label: string } | null = null;
+        for (const n of who.names) {
+          const label = JOURNALIST_LABELS.find((l) => text === journalistAnnouncementText(n, l));
+          if (label) {
+            hit = { name: n, label };
+            break;
+          }
+        }
+        // البطاقة على نفس منطق الإعلان: الفئة اللي انكتبت (الجوكر = بطاقة المواطن)
+        cues.push({ at, sound, fx: kind, data: { name: hit?.name, role: hit ? ROLE_BY_LABEL.get(hit.label) : undefined, text } });
+        return;
+      }
+      case "bomb": {
+        // مات الهدف: معرّفه بالإعلان. نجا (محمي أو جندي): من النص
+        let name = who.nameOf(a.targetId);
+        let fate: "killed" | "saved" | "shield" = "killed";
+        if (!a.targetId) {
+          for (const f of ["saved", "shield"] as const) {
+            const n = nameBy((x) => text === avengerBlastAnnouncementText(x, f));
+            if (n) {
+              name = n;
+              fate = f;
+              break;
+            }
+          }
+        }
+        if (a.targetId && a.targetId === who.id) {
+          cues.push({ at, sound, fx: "victim_bomb", data: { name, role: "suicide", title: "المنتقم أخذك معه!", sub: "كنت في المكان الغلط" } });
+        } else cues.push({ at, sound, fx: kind, data: { name, fate, text } });
+        if (bombBlocked(a)) {
+          const next = at + MORNING_SLOT_MS;
+          const me = Boolean(name) && name === who.name;
+          if (fate === "shield") {
+            cues.push(me ? { at: next, sound: "shield", fx: "soldier_me", data: { name, ...SOLDIER_ME } } : { at: next, sound: "shield", fx: "soldier", data: { name, text } });
+          } else {
+            // الحماية العامة على الهدف عند الكل (ما فيه نص خاص معتمد لهالحالة)
+            cues.push({ at: next, sound: "heal", fx: "saved", data: { name, text } });
+          }
+        }
+        return;
+      }
+      default:
+        cues.push({ at, sound, fx: kind, data: { text } });
+    }
+  });
+  return cues;
+}
+
+/** النسخة الخاصة لدرع الجندي (النص الجديد المعتمد) */
+const SOLDIER_ME = { title: "درعك صدّ الضربة!", sub: "انكشفت للكل… وما عاد عندك درع" };
 
 /** شاشة "الليل بدأ" بالحماسي: ثانيتين قبل أول دور. بالسريع: شريط صغير فوق المهمة (ما يغطيها) */
 const NIGHT_INTRO_MS = 2000;
@@ -773,6 +920,24 @@ export function useMafiaGame(
 
   // معرّفي بدون ما يعيد تشغيل مؤثرات المرحلة كل ما تحدّثت حالتي الخاصة
   const meIdRef = useRef<string | null>(null);
+  // أنا وأسماء اللاعبين للمؤثرات (بدون ما تعيد تشغيل مؤثرات المرحلة مع كل تحديث)
+  const meNameRef = useRef<string | null>(null);
+  const meRoleRef = useRef<MafiaRole | null>(null);
+  const playersRef = useRef<MafiaPlayer[]>([]);
+  useEffect(() => {
+    meNameRef.current = view?.me.name ?? null;
+    meRoleRef.current = view?.me.role ?? null;
+  }, [view?.me.name, view?.me.role]);
+  useEffect(() => {
+    playersRef.current = players;
+  }, [players]);
+  const whoRef = useRef((): MorningWho => ({
+    id: meIdRef.current,
+    name: meNameRef.current,
+    role: meRoleRef.current,
+    nameOf: (id) => playersRef.current.find((p) => p.id === id)?.display_name ?? "",
+    names: playersRef.current.map((p) => p.display_name),
+  }));
   useEffect(() => {
     meIdRef.current = view?.me.id ?? null;
   }, [view?.me.id]);
@@ -829,14 +994,9 @@ export function useMafiaGame(
         break;
       case "morning": {
         playMafiaSound("rooster");
-        const schedule = mafiaMorningSchedule(room.announcements);
-        room.announcements.forEach((a, i) => {
-          // ضحية الذبح وهدف المنتقم يشوفون رسالتهم الخاصة هنا (نفس الصوت اللي عند الكل)
-          const mine = Boolean(a.targetId && a.targetId === meIdRef.current);
-          const cue: Cue | undefined = ANNOUNCEMENT_CUE[a.kind];
-          void mine;
-          if (cue) timers.push(setTimeout(() => cueMafia(cue[0]), schedule[i]));
-        });
+        // المؤثرات الكبيرة مرة وحدة بالصباح، بالترتيب (وقت النقاش النتائج قائمة ثابتة)
+        const cues = mafiaMorningCues(room.announcements, whoRef.current());
+        cues.forEach((c) => timers.push(setTimeout(() => cueMafia(c.sound, c.fx, { data: c.data, silent: !c.sound }), c.at)));
         break;
       }
       case "voting":

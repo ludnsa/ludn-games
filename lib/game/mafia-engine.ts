@@ -429,6 +429,31 @@ export function sniperShotText(sniperName: string, targetName: string, fate: "ki
   return fate === "shield" ? `${shot}… بس طلع الجندي ونجا!` : shot;
 }
 
+/*
+ * نصوص إعلانات الصباح اللي فيها اسم بدون معرّف اللاعب — دالة وحدة لكل نص: المحرك يكتب فيها، والجوال يقارن فيها
+ * حرفياً (الأسماء ما تتكرر بالغرفة) عشان يعرف إن الإعلان عنه ويعرض النسخة الخاصة من المؤثر.
+ */
+/** الطبيب حمى اللي حاولوا يذبحونه */
+export function savedAnnouncementText(name: string): string {
+  return `حماية صحيحة! محاولة الذبح كانت على ${name}`;
+}
+/** الجندي صد الذبح بدرعه (وانكشف) */
+export function soldierAnnouncementText(name: string): string {
+  return `المافيا حاولوا يذبحون ${name}… بس طلع الجندي ودافع عن نفسه ونجا!`;
+}
+/** الصحفي كشف فئة لاعب (label = journalistLabel: الجوكر "مواطن") */
+export function journalistAnnouncementText(name: string, label: string): string {
+  return `الصحفي كشف: ${name} فئته ${label}`;
+}
+/** المسكت: الممنوع من الكلام اليوم (أو مات الليلة) */
+export function silenceAnnouncementText(name: string, died: boolean): string {
+  return died ? `المسكت سكّت ${name}… بس مات الليلة` : `${name} ممنوع من الكلام اليوم — إذا تكلم ينقتل!`;
+}
+/** إعلان الصباح لانفجار المنتقم المذبوح */
+export function avengerBlastAnnouncementText(targetName: string, fate: MafiaHitFate): string {
+  return `المنتقم ${blastText(targetName, fate)}`;
+}
+
 /** نص انفجار المنتقم حسب مصير هدفه (بعد "المنتقم" أو "طلع المنتقم!") */
 export function blastText(targetName: string, fate: MafiaHitFate): string {
   if (fate === "saved") return `فجّر نفسه على ${targetName}… بس كان محمي ونجا!`;
@@ -492,11 +517,11 @@ export function resolveNight(players: EnginePlayer[], actions: EngineAction[], o
   if (!victim || !outcome.fate) {
     out.announcements.push({ kind: "quiet", emoji: "🌙", text: "ليلة هادئة… المافيا ما ذبحوا أحد" });
   } else if (outcome.fate === "saved") {
-    out.announcements.push({ kind: "saved", emoji: "💉", text: `حماية صحيحة! محاولة الذبح كانت على ${victim.name}` });
+    out.announcements.push({ kind: "saved", emoji: "💉", text: savedAnnouncementText(victim.name) });
   } else if (outcome.fate === "shield") {
     out.shieldUsedBy.push(victim.id);
     // الجندي ينكشف اسمه لما ينجو — مكافأة للمواطنين
-    out.announcements.push({ kind: "soldier", emoji: "🪖", text: `المافيا حاولوا يذبحون ${victim.name}… بس طلع الجندي ودافع عن نفسه ونجا!` });
+    out.announcements.push({ kind: "soldier", emoji: "🪖", text: soldierAnnouncementText(victim.name) });
   } else {
     out.deaths.push(victim.id);
     out.announcements.push({
@@ -518,7 +543,7 @@ export function resolveNight(players: EnginePlayer[], actions: EngineAction[], o
       out.announcements.push({
         kind: "bomb",
         emoji: "💣",
-        text: `المنتقم ${blastText(boom.name, fate)}`,
+        text: avengerBlastAnnouncementText(boom.name, fate),
         // الهدف يشوف رسالة "المنتقم أخذك معه" بس لو مات
         ...(fate === "killed" ? { targetId: boom.id } : {}),
       });
@@ -557,7 +582,7 @@ export function resolveNight(players: EnginePlayer[], actions: EngineAction[], o
     out.announcements.push({
       kind: "journalist",
       emoji: "📰",
-      text: `الصحفي كشف: ${target.name} فئته ${journalistLabel(target.role)}`,
+      text: journalistAnnouncementText(target.name, journalistLabel(target.role)),
     });
   });
 
@@ -582,9 +607,7 @@ export function resolveNight(players: EnginePlayer[], actions: EngineAction[], o
     out.announcements.push({
       kind: "silence",
       emoji: "🤐",
-      text: died
-        ? `المسكت سكّت ${target.name}… بس مات الليلة`
-        : `${target.name} ممنوع من الكلام اليوم — إذا تكلم ينقتل!`,
+      text: silenceAnnouncementText(target.name, died),
       targetId: target.id,
     });
   });

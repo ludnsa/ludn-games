@@ -566,7 +566,7 @@
   align-items: center;
   justify-content: center;
   background: #0e1118;
-  font-family: var(--font-display);
+  font-family: var(--font-ludn-display), "Cairo", sans-serif;
   font-size: calc(var(--nc-w) * 0.19 * var(--nc-fit, 1));
   line-height: 1;
   color: #f4f1e8;
@@ -656,7 +656,7 @@
   100% { opacity: 0.9; }
 }
 .mfx-ni-title {
-  font-family: var(--font-display);
+  font-family: var(--font-ludn-display), "Cairo", sans-serif;
   font-size: 46px;
   line-height: 1.1;
   color: #f4f1e8;
@@ -789,7 +789,6 @@
 /* ---------- الشق الأحمر (02): البطاقة تنقسم على القطر وتطفي ---------- */
 /* --cut: لحظة الشق (ثواني من بداية المؤثر، مع --wait) */
 .mfx-split {
-  --cut: 0.45s;
   position: relative;
   width: max-content;
 }
@@ -800,19 +799,19 @@
   inset: 0;
   border-radius: 9%;
   background: rgba(5, 6, 10, 0.55);
-  animation: mfx-fade-in 0.35s ease-out calc(var(--wait, 0s) + var(--cut) + 0.08s) both;
+  animation: mfx-fade-in 0.35s ease-out calc(var(--wait, 0s) + var(--cut, 0.45s) + 0.08s) both;
 }
 .mfx-split-a {
   clip-path: polygon(0 0, 100% 0, 100% 38%, 0 62%);
   transform: translate(-7px, -6px) rotate(-3deg);
-  animation: mfx-split-a 0.4s cubic-bezier(0.2, 0.9, 0.2, 1) calc(var(--wait, 0s) + var(--cut) + 0.05s) both;
+  animation: mfx-split-a 0.4s cubic-bezier(0.2, 0.9, 0.2, 1) calc(var(--wait, 0s) + var(--cut, 0.45s) + 0.05s) both;
 }
 .mfx-split-b {
   position: absolute;
   inset: 0;
   clip-path: polygon(0 62%, 100% 38%, 100% 100%, 0 100%);
   transform: translate(6px, 7px) rotate(2.5deg);
-  animation: mfx-split-b 0.4s cubic-bezier(0.2, 0.9, 0.2, 1) calc(var(--wait, 0s) + var(--cut) + 0.05s) both;
+  animation: mfx-split-b 0.4s cubic-bezier(0.2, 0.9, 0.2, 1) calc(var(--wait, 0s) + var(--cut, 0.45s) + 0.05s) both;
 }
 @keyframes mfx-split-a {
   from { transform: none; }
@@ -834,7 +833,7 @@
   box-shadow: 0 0 14px 3px rgba(255, 59, 74, 0.7);
   opacity: 0;
   transform: rotate(-19.4deg) scaleX(1);
-  animation: mfx-cut 0.45s ease-in calc(var(--wait, 0s) + var(--cut) - 0.12s) both;
+  animation: mfx-cut 0.45s ease-in calc(var(--wait, 0s) + var(--cut, 0.45s) - 0.12s) both;
 }
 @keyframes mfx-cut {
   0% { opacity: 1; transform: rotate(-19.4deg) scaleX(0); }
@@ -851,7 +850,7 @@
   background: #ff6b7a;
   box-shadow: 0 0 8px #ff3b4a;
   opacity: 0;
-  animation: mfx-spark 0.55s ease-out calc(var(--wait, 0s) + var(--cut)) forwards;
+  animation: mfx-spark 0.55s ease-out calc(var(--wait, 0s) + var(--cut, 0.45s)) forwards;
 }
 .mfx-spark-0 { --dx: -70px; --dy: -46px; }
 .mfx-spark-1 { --dx: 62px; --dy: -70px; }
@@ -945,7 +944,7 @@
   border-radius: 12px;
   background: var(--stamp-bg);
   color: var(--stamp);
-  font-family: var(--font-display);
+  font-family: var(--font-ludn-display), "Cairo", sans-serif;
   font-size: calc(var(--det-w) * 0.2);
   line-height: 1.3;
   white-space: nowrap;
@@ -1082,7 +1081,7 @@
   color: #f4f1e8;
 }
 .mfx-doc-role {
-  font-family: var(--font-display);
+  font-family: var(--font-ludn-display), "Cairo", sans-serif;
   font-size: 21px;
   font-weight: 400;
   color: #f0d27a;
@@ -1119,7 +1118,7 @@
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #f43f5e, #9f1239 70%);
   color: #ffe4e6;
-  font-family: var(--font-display);
+  font-family: var(--font-ludn-display), "Cairo", sans-serif;
   font-size: 26px;
   opacity: 0;
 }
@@ -1247,3 +1246,747 @@
 .mfx-mote-0 { --dx: -60px; --dy: -50px; }
 .mfx-mote-1 { --dx: 58px; --dy: -30px; }
 .mfx-mote-2 { --dx: 10px; --dy: 66px; }
+
+/* ======================================================================
+   المشاهد الكبيرة (الصباح والنهار): طبقة فوق الشاشة لكل حدث.
+   --len طول المشهد، وكل حركة داخله animation-duration: var(--len) بنسب منه (مثل التصميم)،
+   و --wait تأخير المزامنة مع الصوت. --cw عرض البطاقة، و --cap-at لحظة طلوع العنوان.
+   ====================================================================== */
+.mfx-sc {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(110% 60% at 50% 30%, rgba(29, 34, 49, 0.94) 0%, rgba(20, 23, 32, 0.96) 60%, rgba(12, 14, 20, 0.97) 100%);
+  animation: mfx-sc-life var(--len) linear var(--wait) both;
+}
+@keyframes mfx-sc-life {
+  0% { opacity: 0; }
+  5%, 90% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.mfx-st {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  width: 100%;
+  max-width: 460px;
+  padding: 0 22px;
+  text-align: center;
+}
+.mfx-st-full { position: absolute; inset: 0; max-width: none; padding: 0; }
+.mfx-st-card {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  animation: mfx-cardin var(--len) ease-out var(--wait) both;
+}
+@keyframes mfx-cardin {
+  0% { opacity: 0; transform: scale(0.92); }
+  8%, 100% { opacity: 1; transform: none; }
+}
+.mfx-st-role {
+  display: block;
+  width: var(--cw);
+  aspect-ratio: 512 / 752;
+  border-radius: 4% / 2.7%;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.mfx-st-badge {
+  position: absolute;
+  top: -14px;
+  right: -14px;
+  width: 56px;
+  height: 56px;
+}
+
+/* العنوان: نص الإعلان حرفياً */
+.mfx-cap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  animation: mfx-rise 0.5s ease-out calc(var(--wait) + var(--len) * var(--cap-at, 0.4)) both;
+}
+.mfx-cap-small {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 4px;
+  color: var(--tone-soft);
+}
+.mfx-cap-title {
+  font-family: var(--font-ludn-display), "Cairo", sans-serif;
+  font-size: clamp(24px, 7.2vw, 34px);
+  line-height: 1.3;
+  color: #f4f1e8;
+  overflow-wrap: anywhere;
+}
+.mfx-cap-sub {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--tone-soft);
+}
+.mfx-tone-red { --tone-soft: #ff8a96; }
+.mfx-tone-green { --tone-soft: #a7f3d0; }
+.mfx-tone-olive { --tone-soft: #d9f99d; }
+.mfx-tone-sky { --tone-soft: #bae6fd; }
+.mfx-tone-blue { --tone-soft: #93c5fd; }
+.mfx-tone-purple { --tone-soft: #e9d5ff; }
+.mfx-tone-amber { --tone-soft: #fde68a; }
+.mfx-tone-orange { --tone-soft: #fed7aa; }
+.mfx-tone-gold { --tone-soft: #f0d27a; }
+
+/* توهج يغطي الشاشة (المؤثرات العامة بس) */
+.mfx-glow {
+  position: absolute;
+  inset: -10%;
+  opacity: 0;
+  pointer-events: none;
+  animation: var(--glow-kf) var(--len) linear var(--wait) both;
+}
+.mfx-glow-red { --glow-kf: mfx-glow-red; background: radial-gradient(70% 50% at 50% 38%, rgba(225, 29, 72, 0.55), transparent 70%); }
+.mfx-glow-olive { --glow-kf: mfx-glow-olive; background: radial-gradient(60% 40% at 50% 38%, rgba(132, 153, 82, 0.42), transparent 70%); }
+.mfx-glow-white { --glow-kf: mfx-glow-white; inset: 0; background: #fff; }
+.mfx-glow-quick { --glow-kf: mfx-glow-quick; }
+@keyframes mfx-glow-red {
+  0%, 29% { opacity: 0; }
+  33% { opacity: 0.9; }
+  55%, 100% { opacity: 0; }
+}
+@keyframes mfx-glow-olive {
+  0%, 50% { opacity: 0; }
+  58%, 90% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes mfx-glow-white {
+  0%, 7% { opacity: 0; }
+  10% { opacity: 0.92; }
+  18%, 100% { opacity: 0; }
+}
+@keyframes mfx-glow-quick {
+  0% { opacity: 0; }
+  3% { opacity: 0.85; }
+  12%, 100% { opacity: 0; }
+}
+
+/* اهتزاز البطاقة بس (مو الشاشة) لحظة الشق */
+.mfx-shake { position: relative; animation: mfx-shake var(--len) linear var(--wait) both; }
+@keyframes mfx-shake {
+  0%, 33.9%, 40%, 100% { transform: none; }
+  34% { transform: translate(-6px, 3px); }
+  36% { transform: translate(5px, -3px); }
+  38% { transform: translate(-3px, 2px); }
+}
+
+/* ---------- 04 الحماية ---------- */
+.mfx-strike {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 38%;
+  width: 120px;
+  height: 5px;
+  margin-left: -120px;
+  border-radius: 5px;
+  transform-origin: 100% 50%;
+  background: linear-gradient(90deg, transparent, #ff3b4a 60%, #fff);
+  box-shadow: 0 0 14px 3px rgba(255, 59, 74, 0.7);
+  opacity: 0;
+  animation: mfx-strike-saved var(--len) cubic-bezier(0.6, 0, 0.9, 0.6) var(--wait) both;
+}
+@keyframes mfx-strike-saved {
+  0%, 16.9% { opacity: 0; transform: translate(-190px, -180px) rotate(42deg); }
+  17% { opacity: 1; transform: translate(-190px, -180px) rotate(42deg); }
+  30% { opacity: 1; transform: translate(-20px, -20px) rotate(42deg); }
+  31%, 100% { opacity: 0; transform: translate(-20px, -20px) rotate(42deg); }
+}
+.mfx-strike-sol { animation-name: mfx-strike-sol; top: 26%; }
+@keyframes mfx-strike-sol {
+  0%, 14.9% { opacity: 0; transform: translate(-190px, -150px) rotate(42deg); }
+  15% { opacity: 1; transform: translate(-190px, -150px) rotate(42deg); }
+  27% { opacity: 1; transform: translate(-10px, -6px) rotate(42deg); }
+  28%, 100% { opacity: 0; transform: translate(-10px, -6px) rotate(42deg); }
+}
+.mfx-st-hex {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--cw) * 1.43);
+  height: auto;
+  translate: -50% -50%;
+  pointer-events: none;
+  opacity: 0;
+  animation: mfx-hex-saved var(--len) cubic-bezier(0.2, 0.9, 0.3, 1.2) var(--wait) both;
+}
+@keyframes mfx-hex-saved {
+  0%, 25% { opacity: 0; transform: scale(0.55); }
+  30% { opacity: 1; transform: scale(1.06); }
+  34% { transform: scale(1); }
+  36% { transform: scale(1.03); }
+  62% { opacity: 0.85; transform: scale(1); }
+  78%, 100% { opacity: 0; transform: scale(1.08); }
+}
+.mfx-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 3px #34d399, inset 0 0 36px rgba(52, 211, 153, 0.45);
+  opacity: 0;
+  animation: mfx-rim var(--len) linear var(--wait) both;
+}
+@keyframes mfx-rim {
+  0%, 34% { opacity: 0; }
+  40%, 64% { opacity: 1; }
+  80%, 100% { opacity: 0.35; }
+}
+.mfx-wave {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 60px;
+  height: 60px;
+  margin: -30px 0 0 -30px;
+  border-radius: 50%;
+  border: 3px solid #34d399;
+  opacity: 0;
+  pointer-events: none;
+  animation: mfx-wave var(--len) ease-out var(--wait) both;
+}
+.mfx-wave-b { border-width: 2px; border-color: rgba(52, 211, 153, 0.6); animation-delay: calc(var(--wait) + 0.18s); }
+@keyframes mfx-wave {
+  0%, 30% { opacity: 0; transform: scale(0); }
+  31% { opacity: 1; transform: scale(0.4); }
+  52%, 100% { opacity: 0; transform: scale(2.6); }
+}
+.mfx-bounce {
+  position: absolute;
+  left: 30%;
+  top: 30%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ff8a96;
+  box-shadow: 0 0 8px #ff3b4a;
+  opacity: 0;
+  animation: mfx-bounce var(--len) ease-out var(--wait) both;
+}
+.mfx-bounce-0 { --dx: -70px; --dy: -50px; }
+.mfx-bounce-1 { --dx: -30px; --dy: -86px; }
+@keyframes mfx-bounce {
+  0%, 30.9% { opacity: 0; transform: none; }
+  31% { opacity: 1; transform: none; }
+  48%, 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.3); }
+}
+.mfx-st-medal {
+  position: absolute;
+  z-index: 4;
+  top: -16px;
+  right: -16px;
+  width: 62px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #0e1118;
+  box-shadow: 0 0 0 3px #34d399;
+  animation: mfx-medal var(--len) cubic-bezier(0.3, 1.5, 0.5, 1) var(--wait) both;
+}
+.mfx-st-medal img { width: 54px; height: 54px; }
+@keyframes mfx-medal {
+  0%, 40% { opacity: 0; transform: scale(0.3) rotate(-30deg); }
+  46% { opacity: 1; transform: scale(1.15) rotate(0deg); }
+  50%, 100% { opacity: 1; transform: none; }
+}
+
+/* ---------- 13 درع الجندي ---------- */
+.mfx-st-flipbox {
+  position: relative;
+  width: var(--cw);
+  aspect-ratio: 230 / 338;
+}
+.mfx-flip-olive img { box-shadow: 0 0 0 2px #a3b86c, 0 0 30px rgba(132, 153, 82, 0.55); }
+.mfx-shield {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 4%;
+  width: calc(var(--cw) * 0.86);
+  aspect-ratio: 210 / 260;
+  translate: -50% 0;
+  pointer-events: none;
+}
+.mfx-shield-pc { position: absolute; inset: 0; opacity: 0; }
+.mfx-shield-art { width: 100%; height: 100%; }
+.mfx-shield-a { clip-path: polygon(0 0, 52% 0, 40% 55%, 0 70%); animation: mfx-pc-a var(--len) ease-in var(--wait) both; }
+.mfx-shield-b { clip-path: polygon(52% 0, 100% 0, 100% 62%, 40% 55%); animation: mfx-pc-b var(--len) ease-in var(--wait) both; }
+.mfx-shield-c { clip-path: polygon(0 70%, 40% 55%, 100% 62%, 100% 100%, 0 100%); animation: mfx-pc-c var(--len) ease-in var(--wait) both; }
+@keyframes mfx-pc-a {
+  0%, 21% { opacity: 0; transform: scale(1.35); }
+  25% { opacity: 1; transform: none; }
+  28% { transform: translate(-5px, 3px); }
+  30%, 52% { opacity: 1; transform: none; }
+  62%, 100% { opacity: 0; transform: translate(-80px, 180px) rotate(-38deg); }
+}
+@keyframes mfx-pc-b {
+  0%, 21% { opacity: 0; transform: scale(1.35); }
+  25% { opacity: 1; transform: none; }
+  28% { transform: translate(-5px, 3px); }
+  30%, 52% { opacity: 1; transform: none; }
+  62%, 100% { opacity: 0; transform: translate(90px, 170px) rotate(42deg); }
+}
+@keyframes mfx-pc-c {
+  0%, 21% { opacity: 0; transform: scale(1.35); }
+  25% { opacity: 1; transform: none; }
+  28% { transform: translate(-5px, 3px); }
+  30%, 52% { opacity: 1; transform: none; }
+  62%, 100% { opacity: 0; transform: translate(10px, 240px) rotate(12deg); }
+}
+.mfx-shield-crack {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 4;
+  stroke-linejoin: round;
+  opacity: 0;
+  animation: mfx-crack var(--len) linear var(--wait) both;
+}
+@keyframes mfx-crack {
+  0%, 31% { opacity: 0; }
+  32%, 40% { opacity: 1; }
+  44%, 100% { opacity: 0; }
+}
+.mfx-ysp {
+  position: absolute;
+  left: 50%;
+  top: 24%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fde047;
+  box-shadow: 0 0 8px #facc15;
+  opacity: 0;
+  animation: mfx-ysp var(--len) ease-out var(--wait) both;
+}
+.mfx-ysp-0 { --dx: -80px; --dy: -40px; }
+.mfx-ysp-1 { --dx: 70px; --dy: -60px; }
+.mfx-ysp-2 { --dx: 40px; --dy: 50px; }
+@keyframes mfx-ysp {
+  0%, 27.9% { opacity: 0; transform: none; }
+  28% { opacity: 1; transform: none; }
+  42%, 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.3); }
+}
+/* البطاقة تنقلب للجندي بنص المشهد (--flip-at من المشهد) */
+.mfx-st-flipbox .mfx-flip-go .mfx-flip-inner { animation-duration: calc(var(--len) * 0.1); }
+.mfx-st-flipbox .mfx-flip-go .mfx-flip-front,
+.mfx-st-flipbox .mfx-flip-go .mfx-flip-back { animation-duration: calc(var(--len) * 0.1); }
+
+/* ---------- 05 المسكت ---------- */
+.mfx-talk {
+  position: absolute;
+  left: 50%;
+  top: 14%;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--cw) * 0.018);
+  height: calc(var(--cw) * 0.24);
+  translate: -50% 0;
+  opacity: 0;
+  animation: mfx-cutrow var(--len) cubic-bezier(0.7, 0, 0.3, 1) var(--wait) both;
+}
+.mfx-talk i {
+  width: calc(var(--cw) * 0.026);
+  height: 100%;
+  border-radius: 6px;
+  background: #a5d8ff;
+  transform: scaleY(0.4);
+  animation: mfx-talk 0.55s ease-in-out 3;
+}
+.mfx-talk i:nth-child(3n) { background: #7cc4ff; }
+.mfx-talk i:nth-child(4n) { background: #fff; }
+@keyframes mfx-talk {
+  0%, 100% { transform: scaleY(0.25); }
+  25% { transform: scaleY(1); }
+  50% { transform: scaleY(0.45); }
+  75% { transform: scaleY(0.85); }
+}
+@keyframes mfx-cutrow {
+  0%, 7% { opacity: 0; transform: none; }
+  8%, 33% { opacity: 1; transform: none; }
+  37%, 100% { opacity: 0; transform: scaleY(0.04); }
+}
+.mfx-flat {
+  position: absolute;
+  left: 20%;
+  right: 20%;
+  top: 25%;
+  height: 2px;
+  background: #a5d8ff;
+  box-shadow: 0 0 8px #7cc4ff;
+  opacity: 0.35;
+  transform-origin: center;
+  animation: mfx-flat var(--len) ease-out var(--wait) both;
+}
+@keyframes mfx-flat {
+  0%, 33.9% { opacity: 0; transform: scaleX(0); }
+  34% { opacity: 1; transform: scaleX(0); }
+  38% { opacity: 1; transform: scaleX(1); }
+  60%, 100% { opacity: 0.35; transform: scaleX(1); }
+}
+.mfx-dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 6, 10, 0.55);
+  opacity: 1;
+  animation: mfx-dim var(--len) linear var(--wait) both;
+}
+@keyframes mfx-dim {
+  0%, 36% { opacity: 0; }
+  44%, 100% { opacity: 1; }
+}
+.mfx-implode {
+  position: absolute;
+  left: 50%;
+  top: 24%;
+  width: 110px;
+  height: 110px;
+  margin: -55px 0 0 -55px;
+  border-radius: 50%;
+  border: 2px solid rgba(165, 216, 255, 0.7);
+  opacity: 0;
+  pointer-events: none;
+  animation: mfx-implode var(--len) ease-in var(--wait) both;
+}
+@keyframes mfx-implode {
+  0%, 32% { opacity: 0; transform: scale(2.4); }
+  35% { opacity: 0.8; transform: scale(1.6); }
+  42%, 100% { opacity: 0; transform: scale(0.2); }
+}
+.mfx-band {
+  position: absolute;
+  z-index: 3;
+  left: -16%;
+  right: -16%;
+  top: 50%;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: #07080c;
+  border-top: 2px solid #3a4054;
+  border-bottom: 2px solid #3a4054;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6);
+  font-family: var(--font-ludn-display), "Cairo", sans-serif;
+  font-size: 24px;
+  color: #f4f1e8;
+  transform: rotate(-7deg);
+  animation: mfx-band var(--len) cubic-bezier(0.2, 0.9, 0.2, 1) var(--wait) both;
+}
+.mfx-band img { width: 40px; height: 40px; }
+@keyframes mfx-band {
+  0%, 40% { opacity: 0; transform: translateX(300px) rotate(-7deg); }
+  46%, 100% { opacity: 1; transform: rotate(-7deg); }
+}
+
+/* ---------- 03 الصباح: ختم المحقق ---------- */
+.mfx-inv-hit { --stamp: #ff4d5b; --stamp-bg: rgba(40, 6, 12, 0.7); }
+.mfx-inv-miss { --stamp: #6cb8ff; --stamp-bg: rgba(6, 20, 40, 0.7); }
+.mfx-inv-disc {
+  position: relative;
+  width: 160px;
+  height: 160px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #1d2231;
+  border: 2px solid #c9a34a;
+}
+.mfx-inv-disc img { width: 132px; height: 132px; }
+.mfx-inv-disc .mfx-scan { border-radius: 50%; }
+.mfx-scan-inv::before { animation: mfx-scan calc(var(--len) * 0.16) linear calc(var(--wait) + var(--len) * 0.14) 2 both; }
+.mfx-inv-disc .mfx-brackets {
+  opacity: 0;
+  animation: mfx-br-in 0.3s ease-out calc(var(--wait) + var(--len) * 0.08) both, mfx-fade-out 0.3s ease-in calc(var(--wait) + var(--len) * 0.4) forwards;
+}
+.mfx-inv-stamp {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 2;
+  translate: -50% -50%;
+  padding: 2px 14px;
+  border: 5px solid var(--stamp);
+  border-radius: 14px;
+  background: var(--stamp-bg);
+  color: var(--stamp);
+  font-family: var(--font-ludn-display), "Cairo", sans-serif;
+  font-size: 32px;
+  line-height: 1.3;
+  white-space: nowrap;
+  transform: rotate(-12deg);
+  animation: mfx-inv-stamp var(--len) cubic-bezier(0.3, 1.4, 0.5, 1) var(--wait) both;
+}
+@keyframes mfx-inv-stamp {
+  0%, 42% { opacity: 0; transform: rotate(-12deg) scale(2.4); }
+  46% { opacity: 1; transform: rotate(-12deg) scale(0.9); }
+  49%, 100% { opacity: 1; transform: rotate(-12deg) scale(1); }
+}
+
+/* ---------- 12 الصباح: الساحر ---------- */
+.mfx-magic {
+  position: relative;
+  width: 230px;
+  height: 230px;
+  display: grid;
+  place-items: center;
+}
+.mfx-magic-runes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  animation: mfx-magic-runes var(--len) linear var(--wait) both;
+}
+@keyframes mfx-magic-runes {
+  0% { opacity: 0; transform: rotate(0deg) scale(0.8); }
+  25% { opacity: 1; transform: rotate(60deg) scale(1); }
+  100% { opacity: 0.85; transform: rotate(240deg) scale(1); }
+}
+.mfx-orbit {
+  position: absolute;
+  inset: 8px;
+  animation: mfx-orbit calc(var(--len) * 0.8) linear var(--wait) both;
+}
+.mfx-orbit i {
+  position: absolute;
+  left: 50%;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: #c084fc;
+  box-shadow: 0 0 10px #a855f7;
+}
+.mfx-orbit-1 { rotate: 120deg; }
+.mfx-orbit-2 { rotate: 240deg; }
+@keyframes mfx-orbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.mfx-qcard {
+  position: relative;
+  width: 90px;
+  height: 132px;
+  transform-style: preserve-3d;
+  animation: mfx-qflip var(--len) ease-in-out var(--wait) both;
+}
+.mfx-qface {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 2px solid #c084fc;
+  background: linear-gradient(160deg, #3b1d6b, #1a1030);
+  font-family: var(--font-ludn-display), "Cairo", sans-serif;
+  font-size: 64px;
+  color: #f0d27a;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.mfx-qback { transform: rotateY(180deg); }
+@keyframes mfx-qflip {
+  0%, 22% { transform: perspective(600px) rotateY(0deg) scale(0.8); }
+  30% { transform: perspective(600px) rotateY(0deg) scale(1); }
+  70%, 100% { transform: perspective(600px) rotateY(720deg) scale(1); }
+}
+.mfx-magic-icon {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #a855f7;
+}
+
+/* ---------- الصحفي: فلاش وصورة صحفية ---------- */
+.mfx-photo {
+  margin: 0;
+  padding: 8px 8px 0;
+  border-radius: 6px;
+  background: #f4f1e8;
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.6);
+  transform: rotate(-4deg);
+  animation: mfx-photo var(--len) cubic-bezier(0.2, 0.9, 0.3, 1.1) var(--wait) both;
+}
+.mfx-photo img {
+  display: block;
+  width: calc(var(--cw) * 0.82);
+  aspect-ratio: 512 / 752;
+  border-radius: 3px;
+}
+.mfx-photo figcaption {
+  padding: 6px 0 8px;
+  font-family: var(--font-ludn-display), "Cairo", sans-serif;
+  font-size: 24px;
+  line-height: 1.1;
+  color: #141720;
+}
+@keyframes mfx-photo {
+  0%, 15% { opacity: 0; transform: translateY(-40px) rotate(-14deg) scale(1.2); }
+  32%, 100% { opacity: 1; transform: rotate(-4deg); }
+}
+.mfx-photo-solo { width: 140px; height: 140px; }
+.mfx-photo-cam {
+  position: absolute;
+  top: -18px;
+  left: -18px;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #f59e0b;
+}
+
+/* ---------- 08 انفجار المنتقم ---------- */
+.mfx-quake {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  animation: mfx-quake var(--len) linear var(--wait) both;
+}
+@keyframes mfx-quake {
+  0%, 30.9%, 39%, 100% { transform: none; }
+  31% { transform: translate(-9px, 5px); }
+  33% { transform: translate(8px, -6px); }
+  35% { transform: translate(-5px, 3px); }
+  37% { transform: translate(3px, -2px); }
+}
+.mfx-boom {
+  position: relative;
+  width: 200px;
+  height: 200px;
+  display: grid;
+  place-items: center;
+}
+.mfx-boom > * { grid-area: 1 / 1; }
+.mfx-boom-beat {
+  width: 140px;
+  height: 140px;
+  animation: mfx-beat var(--len) ease-in-out var(--wait) both;
+}
+@keyframes mfx-beat {
+  0%, 6% { opacity: 0; transform: scale(0.9); }
+  11% { opacity: 1; transform: scale(1); }
+  15% { transform: scale(1.06); }
+  18% { transform: scale(1); }
+  21% { transform: scale(1.1); }
+  24% { transform: scale(1); }
+  26% { transform: scale(1.15); }
+  28% { opacity: 1; transform: scale(1); }
+  30%, 100% { opacity: 0; transform: scale(1.3); }
+}
+.mfx-core {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, #fde68a 30%, #f97316 60%, transparent 72%);
+  opacity: 0;
+  animation: mfx-core var(--len) ease-out var(--wait) both;
+}
+@keyframes mfx-core {
+  0%, 29.9% { opacity: 0; transform: scale(0); }
+  31% { opacity: 1; transform: scale(1); }
+  42%, 100% { opacity: 0; transform: scale(2.4); }
+}
+.mfx-shock {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  border: 4px solid #fb923c;
+  opacity: 0;
+  animation: mfx-shock var(--len) ease-out var(--wait) both;
+}
+.mfx-shock-1 { border: 3px solid rgba(253, 230, 138, 0.8); animation-delay: calc(var(--wait) + 0.12s); }
+.mfx-shock-2 { border: 2px solid rgba(251, 146, 60, 0.5); animation-delay: calc(var(--wait) + 0.26s); }
+@keyframes mfx-shock {
+  0%, 30.9% { opacity: 0; transform: scale(0.1); }
+  31% { opacity: 1; transform: scale(0.1); }
+  52%, 100% { opacity: 0; transform: scale(4.6); }
+}
+.mfx-ember2 {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fdba74;
+  box-shadow: 0 0 8px #f97316;
+  opacity: 0;
+  animation: mfx-ember2 var(--len) ease-out var(--wait) both;
+}
+.mfx-ember2-0 { --dx: -150px; --dy: -110px; }
+.mfx-ember2-1 { --dx: 140px; --dy: -130px; }
+.mfx-ember2-2 { --dx: 160px; --dy: 30px; }
+.mfx-ember2-3 { --dx: -160px; --dy: 50px; }
+.mfx-ember2-4 { --dx: 10px; --dy: -170px; }
+@keyframes mfx-ember2 {
+  0%, 30.9% { opacity: 0; transform: none; }
+  31% { opacity: 1; transform: none; }
+  58%, 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.3); }
+}
+.mfx-bsmoke {
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(120, 90, 70, 0.55), rgba(60, 50, 45, 0.3) 45%, transparent 70%);
+  opacity: 0;
+  animation: mfx-bsmoke var(--len) ease-out var(--wait) both;
+}
+@keyframes mfx-bsmoke {
+  0%, 36% { opacity: 0; transform: scale(0.2); }
+  40% { opacity: 0.75; transform: scale(0.5); }
+  82%, 100% { opacity: 0; transform: scale(2.7); }
+}
+.mfx-boom-reveal {
+  width: 130px;
+  height: 130px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #fb923c, 0 0 0 9px rgba(251, 146, 60, 0.2);
+  animation: mfx-boom-reveal var(--len) cubic-bezier(0.3, 1.4, 0.5, 1) var(--wait) both;
+}
+@keyframes mfx-boom-reveal {
+  0%, 42% { opacity: 0; transform: scale(0.6); }
+  47%, 100% { opacity: 1; transform: none; }
+}
+.mfx-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  border: 2px solid #c9a34a;
+  background: #0e1118;
+  font-family: var(--font-ludn-display), "Cairo", sans-serif;
+  font-size: 24px;
+  line-height: 1.1;
+  color: #f4f1e8;
+}
+.mfx-chip svg { width: 22px; height: 26px; fill: none; stroke: #5d6478; stroke-width: 8; }
+.mfx-chip-burn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 6, 10, 0.55);
+  animation: mfx-dim var(--len) linear var(--wait) both;
+}
