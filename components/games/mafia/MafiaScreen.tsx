@@ -49,7 +49,7 @@ import {
 import MafiaGameOver from "./MafiaGameOver";
 import RevealWaiting from "./RevealWaiting";
 import MafiaHostMenu, { MafiaHostHush, MafiaHostSkip } from "./MafiaHostMenu";
-import { cueMafia, type MafiaFxKind } from "@/lib/game/mafia-fx";
+import { cueMafia, type MafiaFxData, type MafiaFxKind } from "@/lib/game/mafia-fx";
 import { BAR_BTN, BTN_GOLD, BTN_SOFT, ERROR, H_CARD, LABEL, NOTE } from "./mafiaUi";
 import { GuideButton } from "@/components/guides/GuideButton";
 import { mafiaRoomRoleIds } from "@/lib/guides/mafia";
@@ -380,23 +380,28 @@ function DevRolesPanel({ ctx }: { ctx: MafiaGameCtx }) {
   );
 }
 
-const DEV_CUES: { label: string; sound: MafiaSound; fx?: MafiaFxKind }[] = [
-  { label: "ذبح", sound: "horror", fx: "kill" },
-  { label: "المافيا اختاروا", sound: "slash", fx: "slash" },
-  { label: "تحقيق", sound: "dramatic", fx: "investigate" },
-  { label: "المحقق: مافيا", sound: "dramatic", fx: "reveal_mafia" },
-  { label: "المحقق: مواطن", sound: "womp", fx: "miss" },
-  { label: "حماية", sound: "heal", fx: "saved" },
-  { label: "جندي", sound: "shield", fx: "shield" },
-  { label: "انفجار المنتقم", sound: "bomb", fx: "bomb" },
-  { label: "الممنوع انقتل", sound: "horror", fx: "hushed" },
-  { label: "ساحر", sound: "magic", fx: "magic" },
-  { label: "صحفي", sound: "camera", fx: "flash" },
-  { label: "تصويت", sound: "horror", fx: "doom" },
-  { label: "فوز المدينة", sound: "win", fx: "win_town" },
-  { label: "فوز المافيا", sound: "evil", fx: "win_mafia" },
-  { label: "رسالة الضحية", sound: "horror", fx: "victim" },
-  { label: "رسالة الغشاش", sound: "horror", fx: "victim_cheat" },
+/** وضع التجربة: كل مؤثر بأسماء ونصوص تجربة (نفس شكل نصوص اللعبة) */
+const DEV_CUES: { label: string; sound: MafiaSound | null; fx?: MafiaFxKind; data?: MafiaFxData; silent?: boolean }[] = [
+  { label: "اغتيال", sound: "horror", fx: "kill", data: { name: "فهد", text: "حماية فاشلة… المافيا ذبحوا فهد" } },
+  { label: "الضحية", sound: "horror", fx: "victim", data: { role: "doctor", title: "المافيا ذبحوك!", sub: "يا حرام… طلعت من اللعبة" } },
+  { label: "حماية", sound: "heal", fx: "saved", data: { name: "عبدالله", text: "حماية صحيحة! محاولة الذبح كانت على عبدالله" } },
+  { label: "انحميت", sound: "heal", fx: "escaped", data: { name: "عبدالله" } },
+  { label: "جندي", sound: "shield", fx: "soldier", data: { name: "تركي", text: "المافيا حاولوا يذبحون تركي… بس طلع الجندي ودافع عن نفسه ونجا!" } },
+  { label: "درعي", sound: "shield", fx: "soldier_me", data: { name: "تركي" } },
+  { label: "مسكت", sound: null, fx: "silence", data: { name: "خالد", text: "خالد ممنوع من الكلام اليوم — إذا تكلم ينقتل!" } },
+  { label: "انسكتّ", sound: null, fx: "silence_me", data: { name: "خالد" } },
+  { label: "تحقيق صحيح", sound: "dramatic", fx: "investigate_hit", data: { text: "تحقيق صحيح! المحقق وصل لواحد من المافيا" } },
+  { label: "تحقيق فاشل", sound: "womp", fx: "investigate_miss", data: { text: "تحقيق فاشل… المحقق ما وصل للمافيا الليلة" } },
+  { label: "ساحر", sound: "magic", fx: "magic", data: { text: "الساحر اختار فئة" } },
+  { label: "صحفي", sound: "camera", fx: "journalist", data: { name: "نورة", role: "citizen", text: "الصحفي كشف: نورة فئته مواطن" } },
+  { label: "منتقم", sound: "bomb", fx: "bomb", data: { name: "خالد", fate: "killed", text: "المنتقم فجّر نفسه وأخذ معه خالد!" } },
+  { label: "هدف المنتقم", sound: "bomb", fx: "victim_bomb", data: { title: "المنتقم أخذك معه!", sub: "كنت في المكان الغلط" } },
+  { label: "طلع بالتصويت", sound: "horror", fx: "doom", data: { name: "ماجد", text: "ماجد طلع بالتصويت!" } },
+  { label: "الممنوع انقتل", sound: "horror", fx: "hushed", data: { name: "خالد", icon: "silencer", text: "خالد تكلم وهو ممنوع… وانقتل!" } },
+  { label: "قناص", sound: "shot", fx: "snipe", data: { name: "فهد", text: "🎯 سعد القناص أطلق على فهد" } },
+  { label: "صادك القناص", sound: "shot", fx: "victim_snipe", data: { name: "فهد", title: "القناص صادك!", sub: "طلقة وحدة… وطلعت من اللعبة" } },
+  { label: "شيخ منظم", sound: null, fx: "sheikh_led", data: { name: "سلطان" }, silent: true },
+  { label: "شيخ عشوائي", sound: null, fx: "sheikh_open", data: { names: ["فهد", "نورة", "تركي", "ريم", "سلطان", "هند"] }, silent: true },
   { label: "بومة", sound: "owl" },
   { label: "الليل", sound: "night" },
   { label: "الصبح", sound: "rooster" },
@@ -416,7 +421,7 @@ function DevFxPanel() {
             type="button"
             onClick={() => {
               unlockMafiaAudio();
-              cueMafia(c.sound, c.fx);
+              cueMafia(c.sound, c.fx, { data: c.data, silent: c.silent });
             }}
             className="py-2.5 px-2 rounded-xl bg-indigo-900/70 hover:bg-indigo-800 font-black"
           >

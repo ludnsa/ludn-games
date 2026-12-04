@@ -67,29 +67,31 @@ const SOUND_FILES: Partial<Record<MafiaSound, string>> = {
 export interface MafiaSoundTiming {
   duration: number;
   peaks: number[];
+  /** أقوى لحظة بالصوت (بالثواني) — المؤثر يحط لحظته المفتاحية عليها */
+  main: number;
 }
 
 const SYNTH_TIMING: Record<MafiaSound, MafiaSoundTiming> = {
-  slash: { duration: 1.2, peaks: [0.33] },
-  horror: { duration: 3.9, peaks: [0, 0.22, 0.75, 0.97, 1.5] },
-  sparkle: { duration: 1.3, peaks: [0] },
-  heal: { duration: 1.5, peaks: [0.35, 0.85] },
-  shield: { duration: 1.2, peaks: [0.1] },
-  drumroll: { duration: 3.2, peaks: [2.1] },
-  dramatic: { duration: 3.2, peaks: [0, 0.45, 0.95] },
-  womp: { duration: 2, peaks: [0, 0.35, 0.7, 1.05] },
-  magic: { duration: 1.5, peaks: [0.8] },
-  camera: { duration: 0.7, peaks: [0, 0.1] },
-  bomb: { duration: 3, peaks: [0.8] },
-  tick: { duration: 0.1, peaks: [0] },
-  night: { duration: 3.5, peaks: [0] },
-  owl: { duration: 2.4, peaks: [0, 0.55, 1.1] },
-  rooster: { duration: 2.5, peaks: [0.44] },
-  vote: { duration: 0.15, peaks: [0] },
-  win: { duration: 3, peaks: [0, 0.22, 0.44, 0.66, 1.2] },
-  evil: { duration: 3.2, peaks: [0, 1.2] },
-  reveal: { duration: 3, peaks: [1.4] },
-  shot: { duration: 1.6, peaks: [0.05] },
+  slash: { duration: 1.2, peaks: [0.33], main: 0.33 },
+  horror: { duration: 3.9, peaks: [0, 0.22, 0.75, 0.97, 1.5], main: 0.97 },
+  sparkle: { duration: 1.3, peaks: [0], main: 0 },
+  heal: { duration: 1.5, peaks: [0.35, 0.85], main: 0.35 },
+  shield: { duration: 1.2, peaks: [0.1], main: 0.1 },
+  drumroll: { duration: 3.2, peaks: [2.1], main: 2.1 },
+  dramatic: { duration: 3.2, peaks: [0, 0.45, 0.95], main: 0 },
+  womp: { duration: 2, peaks: [0, 0.35, 0.7, 1.05], main: 0 },
+  magic: { duration: 1.5, peaks: [0.8], main: 0.8 },
+  camera: { duration: 0.7, peaks: [0, 0.1], main: 0 },
+  bomb: { duration: 3, peaks: [0.8], main: 0.8 },
+  tick: { duration: 0.1, peaks: [0], main: 0 },
+  night: { duration: 3.5, peaks: [0], main: 0 },
+  owl: { duration: 2.4, peaks: [0, 0.55, 1.1], main: 0 },
+  rooster: { duration: 2.5, peaks: [0.44], main: 0.44 },
+  vote: { duration: 0.15, peaks: [0], main: 0 },
+  win: { duration: 3, peaks: [0, 0.22, 0.44, 0.66, 1.2], main: 0 },
+  evil: { duration: 3.2, peaks: [0, 1.2], main: 0 },
+  reveal: { duration: 3, peaks: [1.4], main: 1.4 },
+  shot: { duration: 1.6, peaks: [0.05], main: 0.05 },
 };
 
 const fileBuffers = new Map<MafiaSound, AudioBuffer>();
@@ -129,6 +131,23 @@ function findPeaks(buffer: AudioBuffer): number[] {
   return picked.map((p) => p.t).sort((a, b) => a - b);
 }
 
+/** أقوى شريحة 30ms بالملف (بالثواني) */
+function loudestAt(buffer: AudioBuffer): number {
+  const data = buffer.getChannelData(0);
+  const win = Math.floor(buffer.sampleRate * 0.03);
+  let best = 0;
+  let at = 0;
+  for (let i = 0; i + win <= data.length; i += win) {
+    let sum = 0;
+    for (let j = i; j < i + win; j++) sum += data[j] * data[j];
+    if (sum > best) {
+      best = sum;
+      at = i / buffer.sampleRate;
+    }
+  }
+  return at;
+}
+
 function preloadFiles(ac: AudioContext) {
   if (filesLoading) return;
   filesLoading = true;
@@ -141,7 +160,7 @@ function preloadFiles(ac: AudioContext) {
       }
       const buffer = await ac.decodeAudioData(await res.arrayBuffer());
       fileBuffers.set(key as MafiaSound, buffer);
-      fileTimings.set(key as MafiaSound, { duration: buffer.duration, peaks: findPeaks(buffer) });
+      fileTimings.set(key as MafiaSound, { duration: buffer.duration, peaks: findPeaks(buffer), main: loudestAt(buffer) });
     } catch (err) {
       // الملف ناقص أو تالف — نكمل بالصوت المولّد
       console.warn(`[mafia] تعذّر تشغيل ملف الصوت: ${url}`, err);

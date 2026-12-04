@@ -6,8 +6,20 @@ import { MAFIA_CONFIG, MAFIA_NIGHT_STEPS, MAFIA_ROLES } from "@/constants/mafia"
 import { isFastMafia, mafiaCanPassStep } from "@/lib/game/mafia-engine";
 import type { MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
 import type { MafiaTask } from "@/actions/mafia";
-import type { MafiaNightStep } from "@/types";
+import type { MafiaNightStep, MafiaRole } from "@/types";
 import { Panel, PlayerPicker, RoleIcon, WeakNetLine } from "./MafiaParts";
+import {
+  AgentLeakDoc,
+  DetectiveResultCard,
+  MagicianCards,
+  MagicianMelt,
+  NightIntro,
+  NightIntroStrip,
+  parseAgentLeak,
+  roleFromLabel,
+  StepDoneScene,
+  type DetectiveResultData,
+} from "./MafiaNightFx";
 import { BTN_GOLD, BTN_SOFT, H_PROMPT, INFO, LABEL, NOTE } from "./mafiaUi";
 
 const STEP_ACCENT: Record<MafiaNightStep, "red" | "emerald" | "sky" | "purple" | "amber" | "orange"> = {
@@ -47,6 +59,8 @@ export function MafiaNightAct({ ctx }: { ctx: MafiaGameCtx }) {
   // حالتي الخاصة توصل بعد بداية الدور بلحظة: قبلها ما نعرف إذا الدور دوري، فما نعرض
   // سؤال التمويه لصاحب الدور بالغلط (يختار فيه، وبعدين تطلع بطاقته ويختفي اختياره)
   const fresh = view?.phaseSeq === room.phase_seq;
+  // بداية الليل (01): نفس الشاشة عند الكل ثانيتين، وبعدها شاشة الدور
+  if (ctx.nightIntro) return <NightIntro />;
 
   return (
     <div className="flex flex-col gap-3">
@@ -85,6 +99,7 @@ function FastNightAct({ ctx }: { ctx: MafiaGameCtx }) {
 
   return (
     <div className="flex flex-col gap-3">
+      {ctx.nightIntro && <NightIntroStrip />}
       <p className="flex items-center justify-center gap-2 text-[15px] font-black text-ludn-fg/85">
         <Moon size={20} className="shrink-0 text-indigo-300" /> الكل يختار الحين بنفس الوقت…
       </p>
@@ -113,6 +128,9 @@ function FastNightAct({ ctx }: { ctx: MafiaGameCtx }) {
 function AgentLeakLine({ ctx }: { ctx: MafiaGameCtx }) {
   const text = ctx.view?.agentLeakTonight;
   if (!text) return null;
+  if (parseAgentLeak(text)) {
+    return <AgentLeakDoc text={text} seenKey={`leak:${ctx.roomCode}:${ctx.room?.night_number ?? 0}`} />;
+  }
   return (
     <p role="status" className="flex items-center justify-center gap-2 rounded-2xl border border-rose-700/60 bg-rose-950/60 px-3 py-2 text-center text-[14px] font-black text-rose-100">
       <Lock size={15} className="shrink-0 text-rose-300" />
@@ -175,15 +193,12 @@ export function NightWaiting({ ctx }: { ctx: MafiaGameCtx }) {
  * بطاقة نتيجة المحقق — تطلع له بس، فوق القائمة عشان يشوفها على طول
  * (مافيا = أحمر، العميل = أحمر غامق بأيقونته، مو مافيا = أزرق)
  */
-function DetectiveResult({ result }: { result: { targetName: string; isMafia: boolean; agent?: boolean } }) {
-  const bg = result.isMafia ? "bg-red-600" : result.agent ? "bg-rose-900 border border-rose-500/60" : "bg-sky-700";
+function DetectiveResult({ ctx, result }: { ctx: MafiaGameCtx; result: DetectiveResultData }) {
+  // تتحرك مرة وحدة: أول ما تطلع (بعد اختياره)، وبعدها بنهاية الدور تظل ثابتة
+  const seenKey = `det:${ctx.roomCode}:${ctx.room?.night_number ?? 0}:${result.targetName}`;
   return (
-    <div className={`mb-3 p-4 rounded-2xl text-center animate-in zoom-in-50 ${bg}`}>
-      <RoleIcon role={result.isMafia ? "mafia" : result.agent ? "agent" : "citizen"} className="w-14 h-14 mx-auto mb-1.5" />
-      <p className="text-xl font-black">
-        {result.targetName} {result.isMafia ? "مافيا!" : result.agent ? "عميل!" : "مو مافيا"}
-      </p>
-      {result.agent && <p className="mt-1 text-xs font-bold text-rose-100/90">يشتغل مع المافيا — والصبح ينعلن «تحقيق فاشل»</p>}
+    <div className="mb-3">
+      <DetectiveResultCard result={result} seenKey={seenKey} />
     </div>
   );
 }
@@ -208,6 +223,13 @@ function MafiaTaskCard({ ctx, task }: { ctx: MafiaGameCtx; task: MafiaTask }) {
   // قدرة مرة وحدة طول اللعبة — يقدر يعدّي الليلة ويحتفظ بقدرته (MAFIA_STEP_RULES.canPass)
   const optional = mafiaCanPassStep(task.step);
   const chosenName = task.options.find((o) => o.id === task.selectedId)?.name;
+  // الساحر: الخيارات أسماء فئات (المحقق/الطبيب/الجندي) — تطلع بطاقات. لو فئة ما انعرفت: قائمة الأسماء مثل قبل
+  const magicianCards =
+    task.step === "magician"
+      ? task.options.map((o) => ({ id: o.id, label: o.name, role: roleFromLabel(o.name) }))
+      : null;
+  const cardsOk = magicianCards?.every((c) => c.role !== null) ? (magicianCards as { id: string; label: string; role: MafiaRole }[]) : null;
+  const chosenRole = chosenName ? roleFromLabel(chosenName) : null;
   const detectiveResult = task.step === "detective" ? ctx.view?.detectiveResult : null;
   // الساحر: لو فاضية فئة وحدة نسأله عنها مباشرة، ولو أكثر يختار
   const prompt =
@@ -229,7 +251,7 @@ function MafiaTaskCard({ ctx, task }: { ctx: MafiaGameCtx; task: MafiaTask }) {
       )}
       <h2 className={`${H_PROMPT} mb-2`}>{prompt}</h2>
 
-      {detectiveResult && <DetectiveResult result={detectiveResult} />}
+      {detectiveResult && <DetectiveResult ctx={ctx} result={detectiveResult} />}
 
       {!task.locked && (
         <>
@@ -262,16 +284,24 @@ function MafiaTaskCard({ ctx, task }: { ctx: MafiaGameCtx; task: MafiaTask }) {
         </>
       )}
 
-      <PlayerPicker
-        options={task.options}
-        selectedId={task.selectedId}
-        disabled={task.locked || ctx.busy || !armed}
-        accent={STEP_ACCENT[task.step]}
-        tint={handover ? "red" : undefined}
-        onPick={(id) => {
-          if (armed) ctx.act(id);
-        }}
-      />
+      {cardsOk ? (
+        task.locked && chosenRole ? (
+          <MagicianMelt role={chosenRole} seenKey={`mag:${ctx.roomCode}:${ctx.room?.night_number ?? 0}`} />
+        ) : (
+          <MagicianCards cards={cardsOk} selectedId={task.selectedId} disabled={task.locked || ctx.busy} onPick={(id) => ctx.act(id)} />
+        )
+      ) : (
+        <PlayerPicker
+          options={task.options}
+          selectedId={task.selectedId}
+          disabled={task.locked || ctx.busy || !armed}
+          accent={STEP_ACCENT[task.step]}
+          tint={handover ? "red" : undefined}
+          onPick={(id) => {
+            if (armed) ctx.act(id);
+          }}
+        />
+      )}
 
       {task.locked ? (
         <p className="mt-3 text-center text-[15px] font-black text-ludn-green">
@@ -343,31 +373,13 @@ function MagicianFastCard({ ctx, task }: { ctx: MafiaGameCtx; task: MafiaTask })
     <Panel>
       <h2 className={`${H_PROMPT} mb-2`}>{prompt}</h2>
 
-      {!single && !task.locked && (
-        <div className={`grid gap-2 mb-3 ${cards.length >= 3 ? "grid-cols-3" : "grid-cols-2"}`} role="radiogroup" aria-label="البطاقات المتاحة">
-          {cards.map((c) => {
-            const on = c.id === pickedCard;
-            return (
-              // الأيقونة فوق والاسم تحت: الاسم ياخذ عرض الزر كامل فما ينقص حتى بثلاث بطاقات على جوال صغير
-              <button
-                key={c.id}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                disabled={ctx.busy}
-                onClick={() => setPickedCard(c.id)}
-                className={`min-h-16 flex flex-col items-center justify-center gap-1 px-1.5 py-2 rounded-[14px] border border-b-[3px] font-black text-[14px] leading-tight transition-colors ${
-                  on ? "bg-purple-600 border-purple-800 text-white" : "bg-ludn-surface-2 border-ludn-line border-b-black/40 text-ludn-fg"
-                }`}
-              >
-                <RoleIcon role={c.role} className="w-7 h-7" />
-                <span>{c.label}</span>
-              </button>
-            );
-          })}
-        </div>
+      {task.locked && card && (
+        <MagicianMelt role={card.role} seenKey={`mag:${ctx.roomCode}:${ctx.room?.night_number ?? 0}`} />
       )}
 
+      {!single && !task.locked && (
+        <MagicianCards cards={cards.map((c) => ({ id: c.id, role: c.role, label: c.label }))} selectedId={pickedCard} disabled={ctx.busy} onPick={setPickedCard} />
+      )}
       {!single && !card && <p className={`${NOTE} mb-2`}>اضغط على بطاقة تشوف مهمتها — وما تصيرها إلا لما تختار الاسم أو الدرع</p>}
 
       {card && !single && !task.locked && <p className="text-center text-[15px] font-black mb-2">{cardLine(card)}</p>}
@@ -464,7 +476,7 @@ function FastNightDone({ ctx }: { ctx: MafiaGameCtx }) {
       <p className={`${LABEL} mt-1.5`}>النتائج مع الصباح…</p>
       {result && (
         <div className="w-full mt-6">
-          <DetectiveResult result={result} />
+          <DetectiveResult ctx={ctx} result={result} />
         </div>
       )}
     </div>
@@ -483,11 +495,11 @@ export function MafiaNightDone({ ctx }: { ctx: MafiaGameCtx }) {
       className="flex flex-col items-center justify-center py-8 text-center"
       style={{ "--glow": MAFIA_ROLES[step].glow } as React.CSSProperties}
     >
-      <RoleIcon role={step} className="w-28 h-28 mb-4 mfx-step-icon animate-in zoom-in-50 duration-500" />
-      <p className="font-display text-[34px] leading-tight animate-in fade-in slide-in-from-bottom-4 duration-700">{def.doneText}</p>
+      <StepDoneScene step={step} animate={ctx.livePhaseSeq === ctx.room?.phase_seq} />
+      <p className="font-display text-[34px] leading-tight mt-4 animate-in fade-in slide-in-from-bottom-4 duration-700">{def.doneText}</p>
       {result && (
         <div className="w-full mt-6">
-          <DetectiveResult result={result} />
+          <DetectiveResult ctx={ctx} result={result} />
         </div>
       )}
     </div>

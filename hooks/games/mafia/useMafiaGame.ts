@@ -7,7 +7,7 @@ import { MAFIA_SKIP_KEY, isAgentNight, isFastMafia, isJokerWin, isSecretVote, ma
 import { MAFIA_CONFIG } from "@/constants/mafia";
 import { serverNow, startCountdown, useServerClock, whenServerClockReady } from "@/lib/game/server-clock";
 import { getMafiaSoundTiming, playMafiaSound, unlockMafiaAudio, type MafiaSound } from "@/lib/game/mafia-sounds";
-import { cueMafia, type MafiaFxKind } from "@/lib/game/mafia-fx";
+import { cueMafia, mafiaSoundSync, playMafiaSoundIn, STEP_DONE_KEY, type MafiaFxKind } from "@/lib/game/mafia-fx";
 import type {
   MafiaAnnouncement,
   MafiaAnnouncementKind,
@@ -27,26 +27,30 @@ export interface MafiaSession {
 
 type Cue = [MafiaSound, MafiaFxKind?];
 
-const STEP_DONE_CUE: Record<MafiaNightStep, Cue> = {
-  doctor: ["heal", "saved"],
-  mafia: ["horror", "kill"],
-  detective: ["dramatic", "investigate"],
-  magician: ["magic", "magic"],
-  journalist: ["camera", "flash"],
-  suicide: ["tick"],
-  silencer: ["tick"],
-  agent: ["tick"],
+/**
+ * شاشة نهاية كل دور بالحماسي (نفسها عند الكل): الصوت الحالي لكل دور. المؤثر نفسه داخل الشاشة
+ * (MafiaNightDone)، والصوت يتزامن مع لحظته المفتاحية (STEP_DONE_KEY).
+ */
+export const STEP_DONE_SOUND: Record<MafiaNightStep, MafiaSound> = {
+  doctor: "heal",
+  mafia: "horror",
+  detective: "dramatic",
+  magician: "magic",
+  journalist: "camera",
+  suicide: "tick",
+  silencer: "tick",
+  agent: "tick",
 };
 
 const ANNOUNCEMENT_CUE: Partial<Record<MafiaAnnouncementKind, Cue>> = {
-  kill: ["horror", "kill"],
-  saved: ["heal", "saved"],
-  soldier: ["shield", "shield"],
-  bomb: ["bomb", "bomb"],
-  investigate_hit: ["dramatic", "reveal_mafia"],
-  investigate_miss: ["womp", "miss"],
-  magic: ["magic", "magic"],
-  journalist: ["camera", "flash"],
+  kill: ["horror"],
+  saved: ["heal"],
+  soldier: ["shield"],
+  bomb: ["bomb"],
+  investigate_hit: ["dramatic"],
+  investigate_miss: ["womp"],
+  magic: ["magic"],
+  journalist: ["camera"],
 };
 
 /**
@@ -65,6 +69,10 @@ export function mafiaMorningSchedule(announcements: MafiaAnnouncement[]): number
   });
   return schedule;
 }
+
+/** شاشة "الليل بدأ" بالحماسي: ثانيتين قبل أول دور. بالسريع: شريط صغير فوق المهمة (ما يغطيها) */
+const NIGHT_INTRO_MS = 2000;
+const NIGHT_INTRO_FAST_MS = 2600;
 
 /** اختيار الليل ما وصل للسيرفر بعد كل المحاولات (النت انقطع): نرجّع الشاشة عشان يضغط من جديد بدل ما يعلق */
 const OFFLINE_ERROR = "ما وصل اختيارك — تأكد من النت واضغط مرة ثانية";
@@ -774,6 +782,13 @@ export function useMafiaGame(
   // مو مع كل تحديث للغرفة — وإلا تحديث بسيط (لاعب مات، الجلب الدوري) يقطع أصوات الصباح
   const phaseTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => () => phaseTimers.current.forEach(clearTimeout), []);
+  /**
+   * رقم المرحلة اللي دخلها الجهاز مباشرة (مو بفتح الصفحة بنصها): المؤثرات تنعرض بس فيها،
+   * وبعد تحديث الصفحة تطلع النتيجة ثابتة بدون ما تنعاد.
+   */
+  const [livePhaseSeq, setLivePhaseSeq] = useState<number | null>(null);
+  /** شاشة "الليل بدأ" (01): رقم المرحلة اللي تطلع فيها — تختفي لحالها بعد وقتها */
+  const [nightIntroSeq, setNightIntroSeq] = useState<number | null>(null);
   useEffect(() => {
     if (!room || room.phase_seq === soundSeq.current) return;
     const first = soundSeq.current === -1;
@@ -781,6 +796,7 @@ export function useMafiaGame(
     phaseTimers.current.forEach(clearTimeout);
     phaseTimers.current = [];
     if (first) return; // لا نشغّل صوت عند فتح الصفحة في منتصف مرحلة
+    setLivePhaseSeq(room.phase_seq);
 
     const timers = phaseTimers.current;
     switch (room.phase) {
@@ -790,12 +806,26 @@ export function useMafiaGame(
         cueMafia("reveal");
         break;
       case "night_act":
-        // النمط السريع: الليل دور واحد (بدون night_step) — البومة مع بدايته
-        if (isFastMafia(room.settings) || room.night_step === mafiaStepsTonight(room.settings, room.night_number)[0]) playMafiaSound("owl");
+        // بداية الليل (01): البومة مع طلوع القمر. الحماسي: مع أول دور (شاشة "الليل بدأ" ثانيتين قبل الدور)،
+        // والسريع: الليل دور واحد (بدون night_step) — شريط صغير فوق المهمة
+        if (isFastMafia(room.settings) || room.night_step === mafiaStepsTonight(room.settings, room.night_number)[0]) {
+          playMafiaSound("owl");
+          const seq = room.phase_seq;
+          setNightIntroSeq(seq);
+          timers.push(
+            setTimeout(
+              () => setNightIntroSeq((s) => (s === seq ? null : s)),
+              isFastMafia(room.settings) ? NIGHT_INTRO_FAST_MS : NIGHT_INTRO_MS
+            )
+          );
+        }
         break;
       case "night_done":
-        // "تم الاغتيال" نفسها عند الكل — حتى الضحية ما تعرف إلا مع نتائج الصباح
-        if (room.night_step) cueMafia(...STEP_DONE_CUE[room.night_step]);
+        // شاشة نهاية الدور نفسها عند الكل (حتى الضحية ما تعرف إلا مع نتائج الصباح) — الصوت على لحظتها المفتاحية
+        if (room.night_step) {
+          const sound = STEP_DONE_SOUND[room.night_step];
+          playMafiaSoundIn(sound, mafiaSoundSync(sound, STEP_DONE_KEY[room.night_step]).soundDelay);
+        }
         break;
       case "morning": {
         playMafiaSound("rooster");
@@ -803,13 +833,9 @@ export function useMafiaGame(
         room.announcements.forEach((a, i) => {
           // ضحية الذبح وهدف المنتقم يشوفون رسالتهم الخاصة هنا (نفس الصوت اللي عند الكل)
           const mine = Boolean(a.targetId && a.targetId === meIdRef.current);
-          const cue: Cue | undefined =
-            mine && a.kind === "bomb"
-              ? ["bomb", "victim_bomb"]
-              : mine && a.kind === "kill"
-                ? ["horror", "victim"]
-                : ANNOUNCEMENT_CUE[a.kind];
-          if (cue) timers.push(setTimeout(() => cueMafia(...cue), schedule[i]));
+          const cue: Cue | undefined = ANNOUNCEMENT_CUE[a.kind];
+          void mine;
+          if (cue) timers.push(setTimeout(() => cueMafia(cue[0]), schedule[i]));
         });
         break;
       }
@@ -818,22 +844,22 @@ export function useMafiaGame(
         break;
       case "vote_result": {
         const result = room.vote_result;
-        if (result?.eliminatedId) cueMafia("horror", "doom");
+        if (result?.eliminatedId) cueMafia("horror");
         else cueMafia("womp");
         // المنتقم طلع بالتصويت: ينفجر ويطيّر آخر واحد اختاره
         const bombId = result?.bombId;
         if (bombId) {
           timers.push(
-            setTimeout(() => cueMafia("bomb", bombId === meIdRef.current ? "victim_bomb" : "bomb"), 1800)
+            setTimeout(() => cueMafia("bomb"), 1800)
           );
         }
         // انفجر بس هدفه نجا: الانفجار، وبعده الحماية أو درع الجندي
         const blocked = result?.bombBlocked;
         if (blocked) {
-          timers.push(setTimeout(() => cueMafia("bomb", "bomb"), 1800));
+          timers.push(setTimeout(() => cueMafia("bomb"), 1800));
           timers.push(
             setTimeout(
-              () => (blocked.fate === "shield" ? cueMafia("shield", "shield") : cueMafia("heal", "saved")),
+              () => (blocked.fate === "shield" ? cueMafia("shield") : cueMafia("heal")),
               1800 + getMafiaSoundTiming("bomb").duration * 1000
             )
           );
@@ -844,16 +870,16 @@ export function useMafiaGame(
         // انحسمت بالليل بانفجار المنتقم: الانفجار أول، وبعده الفوز
         const bomb = (room.announcements ?? []).find((a) => a.kind === "bomb");
         const delay = bomb ? getMafiaSoundTiming("bomb").duration * 1000 + 600 : 0;
-        if (bomb) cueMafia("bomb", bomb.targetId === meIdRef.current ? "victim_bomb" : "bomb");
+        if (bomb) cueMafia("bomb");
         timers.push(
           setTimeout(() => {
             // الجوكر طلع بالتصويت وفاز لحاله: ضحكة شريرة وسحر
-            if (isJokerWin(room)) cueMafia("evil", "magic");
+            if (isJokerWin(room)) cueMafia("evil");
             else if (room.winner === "mafia") {
               // نفس رعب الذبح، وبعده الكورد الشرير
-              cueMafia("horror", "win_mafia");
+              cueMafia("horror");
               timers.push(setTimeout(() => playMafiaSound("evil"), getMafiaSoundTiming("horror").duration * 900));
-            } else if (room.winner === "town") cueMafia("win", "win_town");
+            } else if (room.winner === "town") cueMafia("win");
             else cueMafia("night");
           }, delay)
         );
@@ -1321,7 +1347,8 @@ export function useMafiaGame(
     hushedSeen.current = hushedCount;
     if (!grew) return;
     const mine = Boolean(lastHushedId && lastHushedId === meIdRef.current);
-    cueMafia("horror", mine ? (lastHushedCheat ? "victim_cheat" : "victim_hushed") : "hushed");
+    void mine;
+    cueMafia("horror");
   }, [hushedCount, lastHushedId, lastHushedCheat]);
 
   // القناص أطلق: صوت الطلقة عند الكل، والحركة الخاصة على جوال اللي انضرب. نجا الجندي: بعدها صوت الدرع
@@ -1337,16 +1364,19 @@ export function useMafiaGame(
     shotsSeen.current = shotCount;
     if (!grew) return;
     const mine = Boolean(lastShotTarget && lastShotTarget === meIdRef.current);
+    void mine;
     if (lastShotShield) {
-      cueMafia("shot", "snipe");
-      const t = setTimeout(() => cueMafia("shield", "shield"), 700);
+      cueMafia("shot");
+      const t = setTimeout(() => cueMafia("shield"), 700);
       return () => clearTimeout(t);
     }
-    cueMafia("shot", mine ? "victim_snipe" : "snipe");
+    cueMafia("shot");
   }, [shotCount, lastShotTarget, lastShotShield]);
 
   return {
     roomCode,
+    livePhaseSeq,
+    nightIntro: room !== null && room.phase === "night_act" && nightIntroSeq === room.phase_seq,
     room,
     players,
     alivePlayers,

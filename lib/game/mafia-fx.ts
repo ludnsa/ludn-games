@@ -1,59 +1,147 @@
 "use client";
 
 import { getMafiaSoundTiming, playMafiaSound, type MafiaSound } from "@/lib/game/mafia-sounds";
+import type { MafiaNightStep, MafiaRole } from "@/types";
 
 /**
- * حركات لعبة المافيا. كل حركة مربوطة بصوت: تاخذ مدته ولحظات الذروة فيه،
- * فالوميض والدم يجون على نفس ضربات الموسيقى بالضبط.
+ * مؤثرات لعبة المافيا (التصميم المعتمد 4 ديسمبر 2026): البطاقة هي البطل — كل حدث يصير على بطاقة
+ * (تنشق، تنختم، تنقلب، تنحمى). المؤثرات العامة على "بطاقة اسم" عشان الفئة ما تنكشف، والنسخة الخاصة
+ * على جوال الشخص المعني بس. الصوت الحالي ينربط مع اللحظة المفتاحية لكل مؤثر (أقوى لحظة بالصوت).
  * الحركات تشتغل حتى لو الصوت مكتوم.
  */
 
 export type MafiaFxKind =
-  /** ذبح: اهتزاز + وميض أحمر + دم يسيل */
+  /** 02 الاغتيال: الشق على بطاقة اسم الضحية (الكل) */
   | "kill"
-  /** ضربة سيف سريعة */
-  | "slash"
-  /** كشف مافيا: برق + توهج أحمر */
-  | "reveal_mafia"
-  /** المحقق خلّص تحقيقه: برق بدون كشف النتيجة */
-  | "investigate"
-  /** تحقيق خاطئ */
-  | "miss"
-  /** حماية: جزيئات ذهبية + درع نور */
-  | "saved"
-  /** درع الجندي */
-  | "shield"
-  | "bomb"
-  | "magic"
-  /** فلاش كاميرا الصحفي */
-  | "flash"
-  /** خروج بالتصويت: ظلام + ضربة مطرقة */
-  | "doom"
-  | "win_town"
-  | "win_mafia"
-  /** على شاشة الضحية بس: "المافيا ذبحوك" */
+  /** 02 على جوال الضحية: نفس الشق على بطاقة فئته هو، و"المافيا ذبحوك!" */
   | "victim"
-  /** على شاشة اللي حاولوا يذبحونه ونجا: "فكك الله" */
+  /** 04 الحماية: الدرع حول بطاقة اسم اللي انحمى (الكل) */
+  | "saved"
+  /** 04 على جوال اللي انحمى: "أنت" وشارة الطبيب، و"المافيا حاولوا يذبحونك! بس فكك الله" */
   | "escaped"
-  /** على شاشة هدف المنتقم بس: "المنتقم أخذك معه" */
+  /** 13 درع الجندي: الضربة على الدرع، ينكسر، وبطاقة اسمه تنقلب لبطاقة الجندي (الكل) */
+  | "soldier"
+  /** 13 على جوال الجندي: بطاقته هو، و"درعك صدّ الضربة!" */
+  | "soldier_me"
+  /** 05 المسكت: موجة الصوت تنقطع على بطاقة اسمه (الكل) */
+  | "silence"
+  /** 05 على جوال الممنوع: نفس الشي على بطاقة "أنت" */
+  | "silence_me"
+  /** 03 الصباح: ختم "تحقيق صحيح" */
+  | "investigate_hit"
+  /** 03 الصباح: ختم "تحقيق فاشل" */
+  | "investigate_miss"
+  /** 12 الصباح: دائرة سحر وبطاقة "؟" (بدون الفئة) */
+  | "magic"
+  /** الصحفي: فلاش، وبعده بطاقة اللاعب اللي انكشف مثل صورة صحفية */
+  | "journalist"
+  /** 08 انفجار المنتقم */
+  | "bomb"
+  /** على جوال هدف المنتقم اللي مات: المؤثر الحالي للضحية */
   | "victim_bomb"
-  /** الممنوع من الكلام تكلم وانقتل */
+  /** طلع بالتصويت: بطاقة اسمه تطيح وتختفي في الظلام */
+  | "doom"
+  /** المنشئ ذبح الممنوع اللي تكلم أو الغشاش: شق 02 على بطاقة اسمه مع أيقونة المسكت أو المافيا */
   | "hushed"
-  /** على شاشة الممنوع اللي انقتل بس */
   | "victim_hushed"
-  /** على شاشة الغشاش اللي ذبحه المنشئ بس */
   | "victim_cheat"
-  /** طلقة القناص: وميض أبيض + ظلام الأطراف */
+  /** 07 طلقة القناص (الكل) */
   | "snipe"
-  /** على شاشة اللي انضرب بالقناص بس */
-  | "victim_snipe";
+  /** 07 الطلقة على الجندي: نفس المنظار، والبطاقة ما تطيح (بعدها درع الجندي 13) */
+  | "snipe_shield"
+  /** 07 على جوال اللي انضرب: "القناص صادك!" */
+  | "victim_snipe"
+  /** 14 الشيخ: منظم (باب المجلس ينفتح) أو عشوائي (فقاعات كلام) */
+  | "sheikh_led"
+  | "sheikh_open";
+
+/** بيانات المؤثر — كلها من الإعلانات العامة أو حالة الجهاز نفسه، ما فيها شي جديد */
+export interface MafiaFxData {
+  /** الاسم على بطاقة الاسم */
+  name?: string;
+  /** نص الإعلان (حرفياً) */
+  text?: string;
+  /** العنوان والسطر تحته (النسخ الخاصة) */
+  title?: string;
+  sub?: string;
+  /** بطاقة الفئة اللي تطلع (الضحية: فئته هو، الصحفي: الفئة اللي انكشفت) */
+  role?: MafiaRole;
+  /** أيقونة صغيرة على البطاقة (المنشئ ذبح: المسكت أو المافيا) */
+  icon?: MafiaRole;
+  /** المسكت: الممنوع مات الليلة (بدون شريط "ممنوع من الكلام") */
+  died?: boolean;
+  /** المنتقم: مصير هدفه */
+  fate?: "killed" | "saved" | "shield";
+  /** الشيخ العشوائي: أسماء الأحياء (فقاعات الكلام) */
+  names?: string[];
+}
 
 export interface MafiaFxEvent {
   id: number;
   kind: MafiaFxKind;
-  /** بالثواني */
-  duration: number;
-  peaks: number[];
+  /** طول المشهد كامل (ثواني) */
+  length: number;
+  /** تأخير بداية المشهد (ثواني) — لو أقوى لحظة بالصوت بعد اللحظة المفتاحية */
+  delay: number;
+  /** تقليل الحركة: بدون اهتزاز ولا جزيئات، والحركة أقصر */
+  reduced: boolean;
+  data: MafiaFxData;
+}
+
+/** مدة مؤثرات الصباح: كل واحد لحاله بالترتيب بدون تداخل */
+export const MORNING_FX_SECONDS = 3.5;
+
+/** طول كل مشهد (ثواني) ولحظته المفتاحية (جزء من الطول) — الصوت يتزامن عليها */
+const FX_SPEC: Record<MafiaFxKind, { length: number; key: number }> = {
+  kill: { length: MORNING_FX_SECONDS, key: 0.31 },
+  victim: { length: MORNING_FX_SECONDS, key: 0.31 },
+  saved: { length: MORNING_FX_SECONDS, key: 0.3 },
+  escaped: { length: MORNING_FX_SECONDS, key: 0.3 },
+  soldier: { length: MORNING_FX_SECONDS, key: 0.28 },
+  soldier_me: { length: MORNING_FX_SECONDS, key: 0.28 },
+  silence: { length: MORNING_FX_SECONDS, key: 0.33 },
+  silence_me: { length: MORNING_FX_SECONDS, key: 0.33 },
+  investigate_hit: { length: MORNING_FX_SECONDS, key: 0.42 },
+  investigate_miss: { length: MORNING_FX_SECONDS, key: 0.42 },
+  magic: { length: MORNING_FX_SECONDS, key: 0.3 },
+  journalist: { length: MORNING_FX_SECONDS, key: 0.1 },
+  bomb: { length: MORNING_FX_SECONDS, key: 0.31 },
+  victim_bomb: { length: MORNING_FX_SECONDS, key: 0.31 },
+  doom: { length: 2.8, key: 0.35 },
+  hushed: { length: MORNING_FX_SECONDS, key: 0.31 },
+  victim_hushed: { length: MORNING_FX_SECONDS, key: 0.31 },
+  victim_cheat: { length: MORNING_FX_SECONDS, key: 0.31 },
+  snipe: { length: 4, key: 0.32 },
+  snipe_shield: { length: 2.6, key: 0.5 },
+  victim_snipe: { length: 4, key: 0.32 },
+  sheikh_led: { length: 3, key: 0.22 },
+  sheikh_open: { length: 2.6, key: 0.2 },
+};
+
+/** طول المشهد (ثواني) — للترتيب: اللي بعده يبدأ بعد ما يخلص */
+export function mafiaFxSeconds(kind: MafiaFxKind, length?: number): number {
+  return length ?? FX_SPEC[kind].length;
+}
+
+/**
+ * مزامنة الصوت مع اللحظة المفتاحية (keyAt ثواني من بداية المؤثر): أقوى لحظة بالصوت تجي عليها.
+ * لو الصوت ذروته قبلها: الصوت يتأخر. لو بعدها: المؤثر يتأخر شوي (حد أقصى 0.4 ثانية، عشان الترتيب ما يتأثر).
+ */
+export function mafiaSoundSync(sound: MafiaSound, keyAt: number): { soundDelay: number; fxDelay: number } {
+  const main = getMafiaSoundTiming(sound).main;
+  const offset = keyAt - main;
+  return offset >= 0 ? { soundDelay: offset, fxDelay: 0 } : { soundDelay: 0, fxDelay: Math.min(-offset, 0.4) };
+}
+
+/** يشغّل الصوت بعد تأخير (ثواني) */
+export function playMafiaSoundIn(sound: MafiaSound, seconds: number) {
+  if (seconds <= 0.02) playMafiaSound(sound);
+  else setTimeout(() => playMafiaSound(sound), seconds * 1000);
+}
+
+/** المستخدم طالب تقليل الحركة من إعدادات جهازه */
+export function mafiaReducedMotion(): boolean {
+  return typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 }
 
 type Listener = (e: MafiaFxEvent) => void;
@@ -68,13 +156,70 @@ export function subscribeMafiaFx(listener: Listener) {
 }
 
 /**
- * يشغّل الصوت والحركة المرتبطة فيه بنفس اللحظة.
- * silent: الحركة بس بدون صوت — لأفعال سرية (مثل المحقق) عشان جواله ما يفضحه.
+ * يشغّل الصوت والمؤثر مع بعض: أقوى لحظة بالصوت على اللحظة المفتاحية للمؤثر.
+ * بدون fx: الصوت بس. silent: المؤثر بدون صوت (المسكت والشيخ).
+ * length: طول غير الافتراضي (نتيجة التصويت أقصر عشان تركب بوقتها).
+ * يرجّع طول المشهد كامل بالثواني (مع التأخير) — للي بعده بالترتيب.
  */
-export function cueMafia(sound: MafiaSound, fx?: MafiaFxKind, opts: { silent?: boolean } = {}) {
-  const timing = getMafiaSoundTiming(sound);
-  if (!opts.silent) playMafiaSound(sound);
-  if (!fx) return;
-  const event: MafiaFxEvent = { id: nextId++, kind: fx, duration: timing.duration, peaks: timing.peaks };
+export function cueMafia(
+  sound: MafiaSound | null,
+  fx?: MafiaFxKind,
+  opts: { silent?: boolean; data?: MafiaFxData; length?: number } = {}
+): number {
+  if (!fx) {
+    if (sound && !opts.silent) playMafiaSound(sound);
+    return 0;
+  }
+  const spec = FX_SPEC[fx];
+  const length = opts.length ?? spec.length;
+  const keyAt = spec.key * length;
+  const sync = sound ? mafiaSoundSync(sound, keyAt) : { soundDelay: 0, fxDelay: 0 };
+  if (sound && !opts.silent) playMafiaSoundIn(sound, sync.soundDelay);
+  const event: MafiaFxEvent = {
+    id: nextId++,
+    kind: fx,
+    length,
+    delay: sync.fxDelay,
+    reduced: mafiaReducedMotion(),
+    data: opts.data ?? {},
+  };
   listeners.forEach((l) => l(event));
+  return sync.fxDelay + length;
+}
+
+/**
+ * شاشات نهاية كل دور بالحماسي (نفسها عند الكل): اللحظة المفتاحية لكل دور (ثواني من بداية الشاشة) —
+ * الصوت الحالي لكل دور يتزامن عليها.
+ */
+export const STEP_DONE_KEY: Record<MafiaNightStep, number> = {
+  doctor: 0.45,
+  mafia: 0.55,
+  detective: 0.35,
+  magician: 0.4,
+  journalist: 0.15,
+  suicide: 0,
+  silencer: 0,
+  agent: 0,
+};
+
+/**
+ * المؤثرات الخاصة الهادية (نتيجة المحقق، تسريب العميل، الساحر) تنعرض مرة وحدة بس —
+ * نفس النتيجة تظل ظاهرة بعدها بدون ما تتحرك من جديد (حتى لو حدّث الصفحة).
+ */
+const seenMemory = new Set<string>();
+export function mafiaFxSeen(key: string): boolean {
+  if (seenMemory.has(key)) return true;
+  try {
+    return window.sessionStorage.getItem(`mafia_fx:${key}`) === "1";
+  } catch {
+    return false;
+  }
+}
+export function markMafiaFxSeen(key: string) {
+  seenMemory.add(key);
+  try {
+    window.sessionStorage.setItem(`mafia_fx:${key}`, "1");
+  } catch {
+    // التخزين مقفل (تصفح خاص): الذاكرة تكفي لين يحدّث الصفحة
+  }
 }
