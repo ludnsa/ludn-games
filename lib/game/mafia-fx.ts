@@ -125,12 +125,13 @@ export function mafiaFxSeconds(kind: MafiaFxKind, length?: number): number {
 
 /**
  * مزامنة الصوت مع اللحظة المفتاحية (keyAt ثواني من بداية المؤثر): أقوى لحظة بالصوت تجي عليها.
- * لو الصوت ذروته قبلها: الصوت يتأخر. لو بعدها: المؤثر يتأخر شوي (حد أقصى 0.4 ثانية، عشان الترتيب ما يتأثر).
+ * الصوت هو اللي يتأخر بس — المؤثر نفسه ما يتأخر أبداً، عشان المؤثر العام يطلع بنفس اللحظة على كل الجوالات
+ * (توقيت الصوت يختلف بين جوال حمّل ملف الصوت وجوال يستخدم الصوت المولّد). لو ذروة الصوت بعد اللحظة
+ * المفتاحية: يبدأ على طول وذروته تجي بعدها بشوي.
  */
 export function mafiaSoundSync(sound: MafiaSound, keyAt: number): { soundDelay: number; fxDelay: number } {
   const main = getMafiaSoundTiming(sound).main;
-  const offset = keyAt - main;
-  return offset >= 0 ? { soundDelay: offset, fxDelay: 0 } : { soundDelay: 0, fxDelay: Math.min(-offset, 0.4) };
+  return { soundDelay: Math.max(0, keyAt - main), fxDelay: 0 };
 }
 
 /** يشغّل الصوت بعد تأخير (ثواني) */
