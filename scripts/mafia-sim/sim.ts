@@ -161,6 +161,8 @@ export interface GameResult {
   /** shieldUsed: لكل جندي (حتى الساحر اللي صار جندي) وقت الصباح — true = درعه راح، false = درعه باقي */
   mornings: { night: number; kinds: string[]; texts: string[]; targets: (string | undefined)[]; shieldUsed: Record<string, boolean> }[];
   dbOps: number;
+  /** محاولات مخالفة للقواعد يرسلها المحاكي ويتوقع رفضها: العميل يختار نفسه، والساحر ياخذ عميل/قناص/جوكر ميت */
+  rulesTried: { agentSelf: number; magicianNew: number };
   /** الصفوف المتبقية بجدول الأفعال للغرفة (تنظيف) */
   notes: string[];
 }
@@ -497,6 +499,7 @@ export class MafiaSim {
       magician: null,
       agent: null,
       sniper: null,
+      rulesTried: { agentSelf: 0, magicianNew: 0 },
       decoyAtClaim: [],
       resends: { together: 0, later: 0, hostTogether: 0, hostLater: 0, voteTogether: 0, voteLater: 0, sheikhTogether: 0, sheikhLater: 0, sheikhStale: 0 },
       mornings: [],
@@ -884,6 +887,9 @@ export class MafiaSim {
       } else if (withMagic.length) {
         v("إعلان الساحر طلع وهو ما اختار");
       }
+      // الساحر ياخذ بس المحقق أو الطبيب أو الجندي — أبد مو العميل ولا القناص ولا الجوكر (حتى لو مات صاحبها)
+      const magicianNow = magicianId ? this.roles(code)[magicianId] : null;
+      if (magicianNow && !["magician", "detective", "doctor", "soldier"].includes(magicianNow)) v(`الساحر صار ${magicianNow}`);
     }
     if (result.agent) {
       const a = result.agent;
@@ -896,6 +902,8 @@ export class MafiaSim {
       a.killedByMafia = result.mornings.some((m) => m.kinds.some((k, i) => k === "kill" && m.targets[i] === agentId));
       for (const row of acts.filter((x) => x.step === "agent")) {
         if ((row.night as number) % 2 === 0) v(`العميل اختار بليلة زوجية (${row.night})`);
+        // العميل ما يختار نفسه (يكشف نفسه للمافيا)
+        if (row.target_id && row.target_id === row.actor_id) v(`العميل اختار نفسه (ليلة ${row.night})`);
         const leak = leaks.filter((l) => l.night === row.night && l.actorId === row.actor_id);
         if (row.target_id && leak.length !== 1) v(`العميل اختار بالليلة ${row.night} والتسريبات ${leak.length}`);
         else if (row.target_id && leak[0].targetId !== row.target_id) v("التسريب على غير اللي اختاره العميل");
@@ -1090,6 +1098,23 @@ export class MafiaSim {
       const liveRoles = this.roles(code);
       if (view.task && !view.task.locked) {
         const task = view.task;
+        // العميل ما يختار نفسه: مو بخياراته، والسيرفر يرفضه لو انرسل (الطلب المرفوض ما يكتب شي)
+        if (task.step === "agent") {
+          if (task.options.some((o) => o.id === ev.p.id)) v(`${ev.p.name}: العميل نفسه بخيارات مهمته`);
+          const self = await mafia.submitMafiaNightAction({ roomCode: code, token: ev.p.token, seq, targetId: ev.p.id });
+          result.rulesTried.agentSelf++;
+          if (self.success) v(`${ev.p.name}: السيرفر قبل إن العميل يختار نفسه`);
+        }
+        // الساحر: خياراته المحقق أو الطبيب أو الجندي بس، والعميل أو القناص أو الجوكر الميت يرفضه السيرفر
+        if (task.step === "magician") {
+          if (task.options.some((o) => !["detective", "doctor", "soldier"].includes(liveRoles[o.id]))) v(`${ev.p.name}: الساحر عنده خيار فئة مو مسموحة`);
+          const deadNew = players.find((x) => !alive.has(x.id) && ["agent", "sniper", "joker"].includes(liveRoles[x.id]));
+          if (deadNew) {
+            const bad = await mafia.submitMafiaNightAction({ roomCode: code, token: ev.p.token, seq, targetId: deadNew.id });
+            result.rulesTried.magicianNew++;
+            if (bad.success) v(`${ev.p.name}: السيرفر قبل إن الساحر ياخذ ${liveRoles[deadNew.id]}`);
+          }
+        }
         let target: string | null | undefined = scenario.pick?.({ player: ev.p, step: task.step, options: task.options, night, roles: liveRoles, originalRoles, alive });
         if (target === undefined) {
           if (mafiaCanPassStep(task.step) && this.chance(0.3)) target = null;

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Loader2,
   LogOut,
@@ -18,6 +18,7 @@ import {
   DoorClosed,
   Ghost,
   Lock,
+  ChevronDown,
   FlaskConical,
   Check,
   Eye,
@@ -237,30 +238,60 @@ export default function MafiaScreen({
       {/* المنشئ: الممنوع من الكلام تكلم */}
       {me.isHost && <MafiaHostHush ctx={ctx} />}
 
-      {/* رسائل خاصة (الساحر، انضمام للمافيا) */}
-      {view &&
-        view.notes.length > 0 &&
-        phase !== "lobby" &&
-        phase !== "night_act" && (
-          <Panel className="border-purple-500/40">
-            <h3 className="text-[15px] font-black mb-2 flex items-center gap-2">
-              <Lock size={16} /> رسائل لك بس
-            </h3>
-            <ul className="flex flex-col gap-1.5">
-              {view.notes.map((n, i) => (
-                <li key={i} className="text-[15px] font-bold text-purple-200">
-                  {n}
-                </li>
-              ))}
-            </ul>
-          </Panel>
-        )}
+      {/* رسائل خاصة (الساحر، وتسريبات العميل للمافيا): للكل بنفس الشكل — شوف PrivateNotes */}
+      {phase !== "lobby" && phase !== "night_act" && phase !== "closed" && (
+        <PrivateNotes notes={view ? view.notes : null} seq={room.phase_seq} />
+      )}
 
       {ctx.devMode && me.isHost && phase !== "lobby" && (
         <DevRolesPanel ctx={ctx} />
       )}
       {ctx.devMode && me.isHost && <DevFxPanel />}
     </div>
+  );
+}
+
+/**
+ * "رسائل لك بس": زر مقفل يطلع لكل اللاعبين بنفس الشكل بالضبط — حتى اللي ما عنده رسائل — بدون عداد
+ * ولا نقطة ولا لون مختلف، عشان وجوده أو شكله ما يكشف المافيا (تسريبات العميل) أو الساحر لأي أحد يطل
+ * على الجوال بالنهار. ينفتح بضغطة، واللي ما عنده شي يشوف "ما عندك رسائل".
+ * وينقفل لحاله مع كل مرحلة جديدة، عشان ما يظل مفتوح على الشاشة.
+ */
+function PrivateNotes({ notes, seq }: { notes: string[] | null; seq: number }) {
+  // مفتوح بس بالمرحلة اللي انفتح فيها (رقم المرحلة يتغير = ينقفل)
+  const [openSeq, setOpenSeq] = useState<number | null>(null);
+  const open = openSeq === seq;
+  return (
+    <section className="w-full rounded-[22px] bg-ludn-surface/90 border border-purple-500/40">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="mafia-private-notes"
+        onClick={() => setOpenSeq(open ? null : seq)}
+        className="w-full flex items-center gap-2 p-4 text-[15px] font-black text-start"
+      >
+        <Lock size={16} className="shrink-0" />
+        <span className="flex-1">رسائل لك بس</span>
+        <ChevronDown size={18} className={`shrink-0 text-ludn-muted transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div id="mafia-private-notes" className="px-4 pb-4 -mt-1">
+          {notes === null ? (
+            <p className={NOTE}>جاري التحميل...</p>
+          ) : notes.length === 0 ? (
+            <p className={NOTE}>ما عندك رسائل</p>
+          ) : (
+            <ul className="flex flex-col gap-1.5">
+              {notes.map((n, i) => (
+                <li key={i} className="text-[15px] font-bold text-purple-200">
+                  {n}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 

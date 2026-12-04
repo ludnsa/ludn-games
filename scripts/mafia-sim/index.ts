@@ -65,6 +65,7 @@ type Agg = {
   magician: { games: number; offered: number; picked: Record<string, number>; actedSameNight: number; diedSameNight: number; missed: number; declined: number; announced: number };
   agent: { games: number; leaks: number; sameMoment: number; mafiaSaw: number; died: number; killedByMafia: number };
   sniper: { games: number; shots: number; killed: number; shielded: number; wins: number; secondRejected: number };
+  rulesTried: { agentSelf: number; magicianNew: number };
   dbOps: number;
 };
 const newAgg = (): Agg => ({
@@ -79,6 +80,7 @@ const newAgg = (): Agg => ({
   magician: { games: 0, offered: 0, picked: {}, actedSameNight: 0, diedSameNight: 0, missed: 0, declined: 0, announced: 0 },
   agent: { games: 0, leaks: 0, sameMoment: 0, mafiaSaw: 0, died: 0, killedByMafia: 0 },
   sniper: { games: 0, shots: 0, killed: 0, shielded: 0, wins: 0, secondRejected: 0 },
+  rulesTried: { agentSelf: 0, magicianNew: 0 },
   dbOps: 0,
 });
 function add(agg: Agg, r: GameResult) {
@@ -87,6 +89,8 @@ function add(agg: Agg, r: GameResult) {
   agg.nights += r.nights;
   agg.dbOps += r.dbOps;
   agg.leadMoves += r.leadMoves;
+  agg.rulesTried.agentSelf += r.rulesTried.agentSelf;
+  agg.rulesTried.magicianNew += r.rulesTried.magicianNew;
   if (r.hang) agg.hangs.push(`${r.config}: ${r.hang}`);
   for (const x of r.violations) agg.violations.push(`${r.config}: ${x}`);
   for (const [seat, role] of Object.entries(r.rolesBySeat)) {
@@ -267,6 +271,7 @@ async function main() {
     }
     console.log(`تركيبات: ${configs} | فائز: ${JSON.stringify(sweep.winners)} | معدل الليالي ${(sweep.nights / sweep.games).toFixed(1)} | معدل عمليات القاعدة للجولة ${Math.round(sweep.dbOps / sweep.games)}`);
     if (sweep.agent.games) console.log(`العميل بـ ${sweep.agent.games} جولة: سرّب ${sweep.agent.leaks} مرة، المافيا شافوه بنفس اللحظة ${sweep.agent.sameMoment}`);
+    console.log(`محاولات مخالفة انرسلت للسيرفر وانرفضت: العميل يختار نفسه ${sweep.rulesTried.agentSelf} مرة، الساحر ياخذ عميل أو قناص أو جوكر ميت ${sweep.rulesTried.magicianNew} مرة`);
     if (sweep.sniper.games) console.log(`القناص بـ ${sweep.sniper.games} جولة: أطلق ${sweep.sniper.shots}، طلّع ${sweep.sniper.killed}، صدها الجندي ${sweep.sniper.shielded}، حسمت ${sweep.sniper.wins}`);
     if (sweep.hangs.length) fail(`تعليق في ${sweep.hangs.length} تركيبة:\n  ` + sweep.hangs.slice(0, 10).join("\n  "));
     else ok("ما فيه تعليق في أي تركيبة");
@@ -306,7 +311,7 @@ async function main() {
       }
       if (agg.agent.games) {
         const a = agg.agent;
-        console.log(`   العميل: سرّب ${a.leaks} مرة، المافيا شافوه بنفس اللحظة ${a.sameMoment}، وبشاشاتهم بالليل ${a.mafiaSaw} مرة، مات ${a.died}، ذبحوه المافيا ${a.killedByMafia}`);
+        console.log(`   العميل: سرّب ${a.leaks} مرة، المافيا شافوه بنفس اللحظة ${a.sameMoment}، وبشاشاتهم بالليل ${a.mafiaSaw} مرة، مات ${a.died}، ذبحوه المافيا ${a.killedByMafia}، جرّب يختار نفسه ${agg.rulesTried.agentSelf} مرة وانرفض`);
       }
       if (agg.sniper.games) {
         const s = agg.sniper;
