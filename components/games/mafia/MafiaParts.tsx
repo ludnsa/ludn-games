@@ -83,6 +83,41 @@ export function RoleIcon({ role, className = "w-10 h-10" }: { role: MafiaRole; c
   );
 }
 
+/**
+ * بطاقة اسم: إطار ذهبي ورسمة شخص واسم اللاعب — المؤثرات العامة (الاغتيال، الحماية، المسكت، الطلقة…)
+ * تصير عليها بدل بطاقة الفئة، عشان فئة اللاعب ما تنكشف.
+ * width: عرض البطاقة (أي قيمة CSS، مثل "min(56vw, 220px)") — الخطوط والمسافات تتناسب معه.
+ * name: بدون اسم = "؟" (مؤثرات الليل اللي ما تكشف مين). me: "أنت" بدل "لاعب" (على جوال الشخص نفسه).
+ */
+export function NameCard({
+  name,
+  me = false,
+  width = "min(56vw, 220px, 30dvh)",
+  className = "",
+  children,
+}: {
+  name?: string;
+  me?: boolean;
+  width?: string;
+  className?: string;
+  children?: React.ReactNode;
+}) {
+  const shown = name?.trim() || "؟";
+  // الاسم الطويل يصغر خطه بدل ما ينقص
+  const fit = Math.min(1, 7 / Math.max(1, [...shown].length));
+  return (
+    <div className={`mfx-nc ${className}`} style={{ "--nc-w": width, "--nc-fit": fit } as React.CSSProperties}>
+      <span className="mfx-nc-label">{me ? "أنت" : "لاعب"}</span>
+      <svg viewBox="0 0 120 140" className="mfx-nc-fig" aria-hidden>
+        <circle cx="60" cy="44" r="26" />
+        <path d="M14 134c4-34 22-50 46-50s42 16 46 50" />
+      </svg>
+      <span className="mfx-nc-name">{shown}</span>
+      {children}
+    </div>
+  );
+}
+
 /** كل إعلان من إعلانات الصباح بأيقونة الدور اللي سوّاه */
 const ANNOUNCEMENT_ROLE: Partial<Record<MafiaAnnouncementKind, MafiaRole>> = {
   kill: "mafia",

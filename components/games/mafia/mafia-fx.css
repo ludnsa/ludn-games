@@ -520,3 +520,56 @@
   75% { stroke-dashoffset: 0; opacity: 1; }
   100% { stroke-dashoffset: 0; opacity: 0; }
 }
+
+/* ---------- بطاقة الاسم (المؤثرات العامة: الفئة ما تنكشف) ---------- */
+/* كل المقاسات نسبة من عرض البطاقة (--nc-w)، فنفس البطاقة تركب بالمؤثر الكبير وبشاشات الليل الصغيرة */
+.mfx-nc {
+  --nc-gold: #c9a34a;
+  position: relative;
+  width: var(--nc-w);
+  aspect-ratio: 230 / 338;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: calc(var(--nc-w) * 0.095);
+  overflow: hidden;
+  border: 2px solid var(--nc-gold);
+  border-radius: calc(var(--nc-w) * 0.095);
+  background: linear-gradient(160deg, #262d42 0%, #141824 100%);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 calc(var(--nc-w) * 0.026) #141720,
+    inset 0 0 0 calc(var(--nc-w) * 0.031) rgba(201, 163, 74, 0.45);
+}
+.mfx-nc-label {
+  font-size: calc(var(--nc-w) * 0.057);
+  font-weight: 900;
+  letter-spacing: calc(var(--nc-w) * 0.013);
+  color: #deb73f;
+  line-height: 1.2;
+}
+.mfx-nc-fig {
+  width: calc(var(--nc-w) * 0.52);
+  height: auto;
+  margin-top: calc(var(--nc-w) * 0.04);
+  fill: none;
+  stroke: #5d6478;
+  stroke-width: 3;
+}
+.mfx-nc-name {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 25.4%;
+  padding: 0 6%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0e1118;
+  font-family: var(--font-display);
+  font-size: calc(var(--nc-w) * 0.19 * var(--nc-fit, 1));
+  line-height: 1;
+  color: #f4f1e8;
+  white-space: nowrap;
+  overflow: hidden;
+}
