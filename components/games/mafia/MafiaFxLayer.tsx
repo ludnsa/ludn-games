@@ -466,7 +466,8 @@ function FxScene({ fx }: SceneProps) {
   return (
     <div
       className={`mfx-sc ${fx.reduced ? "mfx-rm" : ""}`}
-      style={{ "--len": `${fx.length}s`, "--wait": `${fx.delay}s` } as React.CSSProperties}
+      // تقليل الحركة: الحركات أقصر (--len)، والمشهد يظل نفس المدة (--life) عشان الترتيب ما يتغير
+      style={{ "--life": `${fx.length}s`, "--len": `${fx.reduced ? fx.length * 0.6 : fx.length}s`, "--wait": `${fx.delay}s` } as React.CSSProperties}
     >
       <Scene fx={fx} />
     </div>

@@ -1,199 +1,8 @@
 /* حركات لعبة المافيا — كل الأسماء تبدأ بـ mfx- حتى ما تتعارض مع باقي الموقع */
 
-/* غلاف كل حركة: ظاهر طول المدة ويختفي تدريجياً في آخرها */
-.mfx-scene {
-  position: absolute;
-  inset: 0;
-  animation: mfx-scene-out linear both;
-}
-@keyframes mfx-scene-out {
-  0%, 82% { opacity: 1; }
-  100% { opacity: 0; }
-}
-
-/* ---------- الدم ---------- */
-.mfx-blood-top {
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 14px;
-  background: linear-gradient(to bottom, #3b0000, #8b0000);
-  animation: mfx-fade-in 0.4s ease-out both;
-}
-.mfx-drip {
-  position: absolute;
-  top: 8px;
-  border-radius: 0 0 999px 999px;
-  background: linear-gradient(to bottom, #8b0000 0%, #b00000 70%, #d10000 100%);
-  box-shadow: inset -2px 0 3px rgba(0, 0, 0, 0.35);
-  transform-origin: top;
-  animation-name: mfx-drip;
-  animation-timing-function: cubic-bezier(0.55, 0, 0.8, 0.6);
-  animation-fill-mode: both;
-}
-.mfx-drip::after {
-  content: "";
-  position: absolute;
-  bottom: -40%;
-  left: 50%;
-  width: 160%;
-  aspect-ratio: 1;
-  transform: translateX(-50%);
-  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
-  background: #d10000;
-}
-@keyframes mfx-drip {
-  0% { height: 0; opacity: 1; }
-  80% { opacity: 1; }
-  100% { opacity: 0.85; }
-}
-
-/* ---------- الوميض والظلام ---------- */
-.mfx-flash {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  animation: mfx-flash 0.45s ease-out both;
-}
-.mfx-flash-red { background: radial-gradient(circle at center, rgba(220, 0, 0, 0.25), rgba(140, 0, 0, 0.75)); }
-.mfx-flash-white { background: rgba(255, 255, 255, 0.9); }
-@keyframes mfx-flash {
-  0% { opacity: 0; }
-  15% { opacity: 1; }
-  100% { opacity: 0; }
-}
-
-.mfx-vignette {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse at center, transparent 35%, rgba(0, 0, 0, 0.85) 100%);
-  animation-name: mfx-vignette;
-  animation-fill-mode: both;
-}
-.mfx-vignette-red {
-  background: radial-gradient(ellipse at center, transparent 40%, rgba(160, 0, 0, 0.6) 100%);
-  animation-name: mfx-vignette-pulse;
-}
-/* المحقق ما لقى مافيا: الشاشة زرقاء */
-.mfx-vignette-blue {
-  background: radial-gradient(ellipse at center, transparent 40%, rgba(14, 116, 220, 0.6) 100%);
-  animation-name: mfx-vignette-pulse;
-}
-.mfx-flash-blue { background: radial-gradient(circle at center, rgba(56, 189, 248, 0.25), rgba(3, 105, 161, 0.75)); }
-@keyframes mfx-vignette {
-  0% { opacity: 0; }
-  15% { opacity: 1; }
-  80% { opacity: 1; }
-  100% { opacity: 0; }
-}
-@keyframes mfx-vignette-pulse {
-  0%, 100% { opacity: 0; }
-  20%, 60% { opacity: 1; }
-  40%, 80% { opacity: 0.5; }
-}
-
 @keyframes mfx-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
-}
-
-/* ---------- ضربة السيف ---------- */
-.mfx-slash {
-  position: absolute;
-  top: 50%;
-  left: -20%;
-  width: 140%;
-  height: 6px;
-  background: linear-gradient(90deg, transparent, #fff 40%, #ff2a2a 60%, transparent);
-  box-shadow: 0 0 25px 6px rgba(255, 40, 40, 0.8);
-  transform: rotate(-25deg) scaleX(0);
-  transform-origin: right;
-  animation: mfx-slash 0.5s ease-out both;
-}
-@keyframes mfx-slash {
-  0% { transform: rotate(-25deg) scaleX(0); opacity: 1; }
-  40% { transform: rotate(-25deg) scaleX(1); opacity: 1; }
-  100% { transform: rotate(-25deg) scaleX(1); opacity: 0; }
-}
-
-/* ---------- البرق ---------- */
-.mfx-bolt {
-  position: absolute;
-  top: 0;
-  width: 90px;
-  height: 60%;
-  opacity: 0;
-  filter: drop-shadow(0 0 12px #fff) drop-shadow(0 0 30px #ff3b3b);
-  animation: mfx-bolt 0.5s ease-out both;
-}
-@keyframes mfx-bolt {
-  0% { opacity: 0; }
-  10% { opacity: 1; }
-  25% { opacity: 0.2; }
-  35% { opacity: 1; }
-  100% { opacity: 0; }
-}
-
-/* ---------- الجزيئات (حماية، سحر، فوز) ---------- */
-.mfx-particle {
-  position: absolute;
-  bottom: -20px;
-  border-radius: 999px;
-  animation-name: mfx-rise;
-  animation-timing-function: ease-out;
-  animation-fill-mode: both;
-}
-@keyframes mfx-rise {
-  0% { transform: translateY(0) scale(0.6); opacity: 0; }
-  15% { opacity: 1; }
-  100% { transform: translateY(-85vh) scale(1.2); opacity: 0; }
-}
-
-.mfx-swirl {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  border-radius: 999px;
-  animation-name: mfx-swirl;
-  animation-timing-function: ease-in-out;
-  animation-fill-mode: both;
-}
-@keyframes mfx-swirl {
-  0% { transform: translate(-50%, -50%) rotate(0deg) translateX(0) scale(0); opacity: 0; }
-  30% { opacity: 1; }
-  100% { transform: translate(-50%, -50%) rotate(540deg) translateX(40vmin) scale(1); opacity: 0; }
-}
-
-.mfx-confetti {
-  position: absolute;
-  top: -20px;
-  width: 10px;
-  height: 16px;
-  border-radius: 2px;
-  animation-name: mfx-fall;
-  animation-timing-function: linear;
-  animation-fill-mode: both;
-}
-@keyframes mfx-fall {
-  0% { transform: translateY(0) rotate(0deg); opacity: 1; }
-  100% { transform: translateY(110vh) rotate(720deg); opacity: 0.8; }
-}
-
-/* ---------- درع النور ---------- */
-.mfx-ring {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 60vmin;
-  height: 60vmin;
-  border-radius: 999px;
-  border: 6px solid rgba(255, 215, 90, 0.9);
-  box-shadow: 0 0 60px 20px rgba(255, 200, 60, 0.5), inset 0 0 60px 10px rgba(255, 220, 120, 0.4);
-  animation: mfx-ring 1.2s ease-out both;
-}
-@keyframes mfx-ring {
-  0% { transform: translate(-50%, -50%) scale(0.2); opacity: 0; }
-  30% { opacity: 1; }
-  100% { transform: translate(-50%, -50%) scale(1.6); opacity: 0; }
 }
 
 /* ---------- أيقونة صاحب الدور بالليل: توهج بلونه ---------- */
@@ -204,23 +13,6 @@
 @keyframes mfx-step-glow {
   0%, 100% { filter: drop-shadow(0 0 16px var(--glow)) drop-shadow(0 0 4px var(--glow)); }
   50% { filter: drop-shadow(0 0 30px var(--glow)) drop-shadow(0 0 8px var(--glow)); }
-}
-
-
-/* ---------- الانفجار ---------- */
-.mfx-smoke {
-  position: absolute;
-  left: 50%;
-  top: 55%;
-  border-radius: 999px;
-  background: radial-gradient(circle, rgba(255, 140, 0, 0.9), rgba(120, 60, 20, 0.6) 40%, rgba(60, 60, 60, 0) 70%);
-  animation-name: mfx-smoke;
-  animation-timing-function: ease-out;
-  animation-fill-mode: both;
-}
-@keyframes mfx-smoke {
-  0% { transform: translate(-50%, -50%) scale(0); opacity: 1; }
-  100% { transform: translate(-50%, -50%) scale(4); opacity: 0; }
 }
 
 /* ---------- خلفية الليل والنهار ---------- */
@@ -481,44 +273,6 @@
   font-size: 1.125rem;
   font-weight: 800;
   color: #fecaca;
-}
-
-/* نجا من الذبح: ظلام مع لمعة ذهبية بدل الأحمر */
-.mfx-victim-bg-escaped {
-  background: radial-gradient(circle at center, rgba(120, 90, 0, 0.45), rgba(20, 10, 30, 0.92) 75%);
-}
-
-/* ---------- حماية الطبيب: أخضر طبي ---------- */
-.mfx-ring-green {
-  border-color: rgba(52, 211, 153, 0.9);
-  box-shadow: 0 0 60px 20px rgba(16, 185, 129, 0.45), inset 0 0 60px 10px rgba(110, 231, 183, 0.35);
-}
-.mfx-plus {
-  color: #34d399;
-  font-weight: 900;
-  line-height: 1;
-  text-shadow: 0 0 12px rgba(16, 185, 129, 0.9);
-}
-.mfx-ecg {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 64%;
-  width: 100%;
-  height: 90px;
-  fill: none;
-  stroke: #34d399;
-  stroke-width: 3;
-  stroke-linejoin: round;
-  filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.9));
-  stroke-dasharray: 600;
-  stroke-dashoffset: 600;
-  animation: mfx-ecg-draw 1.1s ease-out both;
-}
-@keyframes mfx-ecg-draw {
-  0% { stroke-dashoffset: 600; opacity: 1; }
-  75% { stroke-dashoffset: 0; opacity: 1; }
-  100% { stroke-dashoffset: 0; opacity: 0; }
 }
 
 /* ---------- بطاقة الاسم (المؤثرات العامة: الفئة ما تنكشف) ---------- */
@@ -1260,7 +1014,7 @@
   justify-content: center;
   overflow: hidden;
   background: radial-gradient(110% 60% at 50% 30%, rgba(29, 34, 49, 0.94) 0%, rgba(20, 23, 32, 0.96) 60%, rgba(12, 14, 20, 0.97) 100%);
-  animation: mfx-sc-life var(--len) linear var(--wait) both;
+  animation: mfx-sc-life var(--life, var(--len)) linear var(--wait) both;
 }
 @keyframes mfx-sc-life {
   0% { opacity: 0; }
@@ -2460,4 +2214,58 @@
   60% { opacity: 0.9; transform: translateX(5px); }
   63% { opacity: 0.9; transform: translateX(-3px); }
   66%, 100% { opacity: 0; transform: none; }
+}
+
+/* ======================================================================
+   تقليل الحركة (prefers-reduced-motion): نفس المؤثر بدون اهتزاز ولا جزيئات، وبحركة أقصر.
+   المشاهد الكبيرة: الحركات أسرع (--len × 0.6 من MafiaFxLayer) والفلاش أخف.
+   الليل وشاشات النهاية: الحالة النهائية مع ظهور سريع.
+   ====================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .mfx-shake,
+  .mfx-quake,
+  .mfx-recoil {
+    animation: none !important;
+  }
+  .mfx-spark,
+  .mfx-bounce,
+  .mfx-ysp,
+  .mfx-ember2,
+  .mfx-mote,
+  .mfx-wave,
+  .mfx-shock,
+  .mfx-bsmoke,
+  .mfx-orbit,
+  .mfx-ni-star,
+  .mfx-win-conf,
+  .mfx-win-pc,
+  .mfx-win-gl {
+    display: none !important;
+  }
+  .mfx-glow-white,
+  .mfx-glow-shot,
+  .mfx-sd-flash {
+    background: rgba(255, 255, 255, 0.35) !important;
+  }
+  .mfx-sd *,
+  .mfx-det *,
+  .mfx-doc *,
+  .mfx-melt *,
+  .mfx-ni *,
+  .mfx-win *,
+  .mfx-mag-card,
+  .mfx-vstamp {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+  .mfx-sd,
+  .mfx-det,
+  .mfx-doc,
+  .mfx-melt,
+  .mfx-ni,
+  .mfx-win,
+  .mfx-ni-strip {
+    animation: mfx-fade-in 0.3s ease-out both !important;
+  }
 }
