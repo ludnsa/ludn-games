@@ -24,7 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { MAFIA_SKIP_KEY, blastText, isSecretVote } from "@/lib/game/mafia-engine";
-import { mafiaMorningSchedule, type MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
+import { mafiaMorningSchedule, VOTE_DOOM_SECONDS, type MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
 import {
   AnnouncementIcon,
   DiscussionTimePicker,
@@ -406,28 +406,36 @@ export function MafiaVoteResult({ ctx }: { ctx: MafiaGameCtx }) {
 
   let Icon: LucideIcon = CircleSlash;
   let text = "محد صوّت… ولا أحد طلع";
+  // التعادل أو التخطي: ختم رمادي فوق النص (مع صوت womp)
+  let stamp = "محد صوّت";
   if (result.reason === "player") {
     Icon = Gavel;
     text = `${ctx.nameOf(result.eliminatedId)} طلع بالتصويت!`;
   } else if (result.reason === "skip") {
     Icon = SkipForward;
     text = "تخطي أخذ أكثر أصوات، محد طلع";
+    stamp = "تخطي";
   } else if (result.reason === "tie") {
     Icon = Scale;
     text = "تعادل في الأصوات… محد طلع";
+    stamp = "تعادل";
   }
+  const live = ctx.livePhaseSeq === ctx.room?.phase_seq;
 
   return (
     <div className="flex flex-col items-center justify-center py-6 text-center">
       <Icon size={72} strokeWidth={1.4} className="mb-4 text-ludn-fg/90 animate-in zoom-in-50 duration-500" />
-      <p className="font-display text-[30px] leading-tight animate-in fade-in slide-in-from-bottom-4 duration-700">{text}</p>
+      <div className="relative">
+        <p className="font-display text-[30px] leading-tight animate-in fade-in slide-in-from-bottom-4 duration-700">{text}</p>
+        {result.reason !== "player" && <span className={`mfx-vstamp ${live ? "" : "mfx-still"}`}>{stamp}</span>}
+      </div>
       {result.reason === "player" && !result.bombId && !result.bombBlocked && (
         <p className={`${LABEL} mt-2`}>وش كانت فئته؟ ما راح نقول</p>
       )}
       {(result.bombId || result.bombBlocked) && (
         <p
           className="mt-4 p-3.5 rounded-[22px] bg-orange-950/70 border border-orange-600/70 text-xl font-black leading-snug animate-in zoom-in-95 duration-500 flex items-center gap-3 text-right"
-          style={{ animationDelay: "1800ms", animationFillMode: "both" }}
+          style={{ animationDelay: `${VOTE_DOOM_SECONDS * 1000}ms`, animationFillMode: "both" }}
         >
           <RoleIcon role="suicide" className="w-14 h-14" />
           <span>

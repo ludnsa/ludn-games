@@ -6,6 +6,7 @@ import { addMafiaBots, devGetMafiaRoles, type MafiaMyView, type MafiaTask } from
 import {
   MAFIA_SKIP_KEY,
   avengerBlastAnnouncementText,
+  blastText,
   isAgentNight,
   isFastMafia,
   isJokerWin,
@@ -23,6 +24,7 @@ import { serverNow, startCountdown, useServerClock, whenServerClockReady } from 
 import { getMafiaSoundTiming, playMafiaSound, unlockMafiaAudio, type MafiaSound } from "@/lib/game/mafia-sounds";
 import {
   cueMafia,
+  mafiaFxSeconds,
   mafiaSoundSync,
   MORNING_FX_SECONDS,
   playMafiaSoundIn,
@@ -216,6 +218,11 @@ export function mafiaMorningCues(announcements: MafiaAnnouncement[], who: Mornin
 
 /** النسخة الخاصة لدرع الجندي (النص الجديد المعتمد) */
 const SOLDIER_ME = { title: "درعك صدّ الضربة!", sub: "انكشفت للكل… وما عاد عندك درع" };
+
+/** نتيجة التصويت (10 ثواني): اللي طلع (2.8)، وبعده انفجار المنتقم (3.2)، والحماية أو الدرع (2.6) — كلها قبل الليل */
+export const VOTE_DOOM_SECONDS = 2.8;
+const VOTE_BOMB_SECONDS = 3.2;
+const VOTE_FOLLOW_SECONDS = 2.6;
 
 /** شاشة "الليل بدأ" بالحماسي: ثانيتين قبل أول دور. بالسريع: شريط صغير فوق المهمة (ما يغطيها) */
 const NIGHT_INTRO_MS = 2000;
@@ -1004,25 +1011,58 @@ export function useMafiaGame(
         break;
       case "vote_result": {
         const result = room.vote_result;
-        if (result?.eliminatedId) cueMafia("horror");
-        else cueMafia("womp");
-        // المنتقم طلع بالتصويت: ينفجر ويطيّر آخر واحد اختاره
-        const bombId = result?.bombId;
-        if (bombId) {
-          timers.push(
-            setTimeout(() => cueMafia("bomb"), 1800)
-          );
+        // التعادل أو التخطي: ختم رمادي فوق النص (MafiaVoteResult) مع نفس الصوت
+        if (!result?.eliminatedId) {
+          cueMafia("womp");
+          break;
         }
-        // انفجر بس هدفه نجا: الانفجار، وبعده الحماية أو درع الجندي
-        const blocked = result?.bombBlocked;
-        if (blocked) {
-          timers.push(setTimeout(() => cueMafia("bomb"), 1800));
+        // طلع أحد: بطاقة اسمه تطيح وتختفي في الظلام (نفس نص الشاشة)
+        const who = whoRef.current();
+        const name = who.nameOf(result.eliminatedId);
+        cueMafia("horror", "doom", { data: { name, text: `${name} طلع بالتصويت!` }, length: VOTE_DOOM_SECONDS });
+        // المنتقم طلع بالتصويت: ينفجر بعدها على آخر واحد اختاره (وكل شي يخلص قبل ما تنتهي المرحلة)
+        const bombAt = VOTE_DOOM_SECONDS * 1000 + 150;
+        if (result.bombId) {
+          const target = who.nameOf(result.bombId);
+          const text = `طلع المنتقم! ${blastText(target, "killed")}`;
           timers.push(
             setTimeout(
-              () => (blocked.fate === "shield" ? cueMafia("shield") : cueMafia("heal")),
-              1800 + getMafiaSoundTiming("bomb").duration * 1000
+              () =>
+                result.bombId === who.id
+                  ? cueMafia("bomb", "victim_bomb", { data: { role: "suicide", title: "المنتقم أخذك معه!", sub: "كنت في المكان الغلط" }, length: VOTE_BOMB_SECONDS })
+                  : cueMafia("bomb", "bomb", { data: { name: target, fate: "killed", text }, length: VOTE_BOMB_SECONDS }),
+              bombAt
             )
           );
+        }
+        // انفجر بس هدفه نجا: الانفجار، وبعده الحماية أو درع الجندي على الهدف
+        const blocked = result.bombBlocked;
+        if (blocked) {
+          const target = who.nameOf(blocked.targetId);
+          const text = `طلع المنتقم! ${blastText(target, blocked.fate)}`;
+          timers.push(setTimeout(() => cueMafia("bomb", "bomb", { data: { name: target, fate: blocked.fate, text }, length: VOTE_BOMB_SECONDS }), bombAt));
+          const followAt = bombAt + VOTE_BOMB_SECONDS * 1000 + 150;
+          timers.push(
+            setTimeout(() => {
+              if (blocked.fate === "shield") {
+                if (blocked.targetId === who.id) cueMafia("shield", "soldier_me", { data: { name: target, ...SOLDIER_ME }, length: VOTE_FOLLOW_SECONDS });
+                else cueMafia("shield", "soldier", { data: { name: target, text }, length: VOTE_FOLLOW_SECONDS });
+              } else cueMafia("heal", "saved", { data: { name: target, text }, length: VOTE_FOLLOW_SECONDS });
+            }, followAt)
+          );
+        }
+        break;
+      }
+      case "discussion": {
+        // الشيخ: نوع النقاش (بدون صوت مثل قبل) — منظم: باب المجلس ينفتح والشيخ ينكشف، عشوائي: فقاعات كلام
+        const rule = room.announcements.find((a) => a.kind === "sheikh_led" || a.kind === "sheikh_open");
+        if (rule) {
+          const who = whoRef.current();
+          if (rule.kind === "sheikh_led") cueMafia(null, "sheikh_led", { data: { name: who.nameOf(rule.targetId) }, silent: true });
+          else {
+            const alive = playersRef.current.filter((p) => p.is_alive).map((p) => p.display_name);
+            cueMafia(null, "sheikh_open", { data: { names: alive, text: rule.text }, silent: true });
+          }
         }
         break;
       }
@@ -1501,37 +1541,61 @@ export function useMafiaGame(
   const hushedCount = hushed.length;
   const lastHushedId = hushed[hushedCount - 1]?.targetId;
   const lastHushedCheat = hushed[hushedCount - 1]?.kind === "cheat_kill";
+  const lastHushedText = hushed[hushedCount - 1]?.text;
   useEffect(() => {
     const first = hushedSeen.current === null;
     const grew = !first && hushedCount > (hushedSeen.current ?? 0);
     hushedSeen.current = hushedCount;
     if (!grew) return;
     const mine = Boolean(lastHushedId && lastHushedId === meIdRef.current);
-    void mine;
-    cueMafia("horror");
-  }, [hushedCount, lastHushedId, lastHushedCheat]);
+    const who = whoRef.current();
+    const icon: MafiaRole = lastHushedCheat ? "mafia" : "silencer";
+    if (mine) {
+      cueMafia("horror", lastHushedCheat ? "victim_cheat" : "victim_hushed", {
+        data: lastHushedCheat
+          ? { name: who.name ?? undefined, icon, title: "انذبحت بسبب الغش!", sub: "المنشئ صادك… وطلعت من اللعبة" }
+          : { name: who.name ?? undefined, icon, title: "تكلمت وأنت ممنوع!", sub: "المسكت سكّتك… وطلعت من اللعبة" },
+      });
+    } else cueMafia("horror", "hushed", { data: { name: who.nameOf(lastHushedId), icon, text: lastHushedText } });
+  }, [hushedCount, lastHushedId, lastHushedCheat, lastHushedText]);
 
   // القناص أطلق: صوت الطلقة عند الكل، والحركة الخاصة على جوال اللي انضرب. نجا الجندي: بعدها صوت الدرع
   const shotsSeen = useRef<number | null>(null);
+  /** لين متى مؤثر الطلقة شغال — لو الطلقة حسمت اللعبة، شاشة الفوز تنتظره يخلص */
+  const shotFxUntil = useRef(0);
   const shots = (room?.announcements ?? []).filter((a) => a.kind === "snipe" || a.kind === "snipe_shield");
   const shotCount = shots.length;
   const lastShot = shots[shotCount - 1];
   const lastShotTarget = lastShot?.targetId;
   const lastShotShield = lastShot?.kind === "snipe_shield";
+  const lastShotText = lastShot?.text;
   useEffect(() => {
     const first = shotsSeen.current === null;
     const grew = !first && shotCount > (shotsSeen.current ?? 0);
     shotsSeen.current = shotCount;
     if (!grew) return;
     const mine = Boolean(lastShotTarget && lastShotTarget === meIdRef.current);
-    void mine;
+    const who = whoRef.current();
+    const name = who.nameOf(lastShotTarget);
+    const text = lastShotText;
+    // 07 المنظار والطلقة. الجندي صدها: بعدها درع الجندي (13) على بطاقته (وعلى جواله النسخة الخاصة)
     if (lastShotShield) {
-      cueMafia("shot");
-      const t = setTimeout(() => cueMafia("shield"), 700);
+      const first = cueMafia("shot", "snipe_shield", { data: { name, text } });
+      const t = setTimeout(
+        () =>
+          mine
+            ? cueMafia("shield", "soldier_me", { data: { name, ...SOLDIER_ME } })
+            : cueMafia("shield", "soldier", { data: { name, text } }),
+        first * 1000 + 150
+      );
+      shotFxUntil.current = Date.now() + (first + mafiaFxSeconds("soldier")) * 1000 + 300;
       return () => clearTimeout(t);
     }
-    cueMafia("shot");
-  }, [shotCount, lastShotTarget, lastShotShield]);
+    const len = mine
+      ? cueMafia("shot", "victim_snipe", { data: { name, title: "القناص صادك!", sub: "طلقة وحدة… وطلعت من اللعبة" } })
+      : cueMafia("shot", "snipe", { data: { name, text } });
+    shotFxUntil.current = Date.now() + len * 1000 + 300;
+  }, [shotCount, lastShotTarget, lastShotShield, lastShotText]);
 
   return {
     roomCode,

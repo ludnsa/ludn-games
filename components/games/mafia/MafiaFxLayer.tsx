@@ -324,6 +324,111 @@ function VictimClassicScene({ fx }: SceneProps) {
   );
 }
 
+/** طلع بالتصويت: بطاقة اسمه تطيح وتختفي في الظلام */
+function DoomScene({ fx }: SceneProps) {
+  return (
+    <div className="mfx-st" style={sceneStyle(0.3)}>
+      <span className="mfx-doom-dark" />
+      <div className="mfx-st-card">
+        <div className="mfx-doom-fall">
+          <NameCard name={fx.data.name} width={CARD_W} />
+        </div>
+      </div>
+      <Caption title={fx.data.text} tone="gold" />
+    </div>
+  );
+}
+
+/**
+ * 07 طلقة القناص: منظار يقرّب على بطاقة اسم الهدف، طلقة (فلاش)، شق زجاج، والبطاقة تطيح وتطفي.
+ * الطلقة على الجندي: نفس المنظار والطلقة بس البطاقة ما تطيح (بعدها درع الجندي). وعلى جوال الهدف: "القناص صادك!".
+ */
+function SnipeScene({ fx }: SceneProps) {
+  const d = fx.data;
+  const me = fx.kind === "victim_snipe";
+  const shield = fx.kind === "snipe_shield";
+  return (
+    <div className={`mfx-st ${shield ? "mfx-snipe-shield" : ""}`} style={sceneStyle(0.46)}>
+      <span className="mfx-glow mfx-glow-shot" />
+      <div className="mfx-recoil">
+        <div className="mfx-st-card">
+          <div className={shield ? "" : "mfx-snipe-down"}>
+            <NameCard name={d.name} me={me} width={CARD_W}>
+              {!shield && <span className="mfx-dim mfx-dim-shot" />}
+            </NameCard>
+          </div>
+          <svg viewBox="0 0 280 280" className="mfx-crack">
+            <circle cx="140" cy="140" r="7" />
+            <path d="M140 133 L136 60 M147 138 L222 104 M147 143 L236 170 M142 147 L170 236 M136 146 L92 226 M133 141 L46 160 M134 136 L58 84 M140 133 L190 48" />
+            <path className="mfx-crack-ring" d="M140 104 L165 115 L176 140 L165 165 L140 176 L115 165 L104 140 L115 115 Z" />
+          </svg>
+          <span className="mfx-scope">
+            <i />
+            <i />
+            <i />
+            <i />
+            <b />
+          </span>
+        </div>
+      </div>
+      {me ? <Caption title={d.title} sub={d.sub} tone="red" /> : <Caption title={d.text} tone="red" />}
+    </div>
+  );
+}
+
+/** نجمة ثمانية (خلف صورة الشيخ) */
+function EightStar() {
+  return (
+    <svg viewBox="0 0 320 320" className="mfx-star8" aria-hidden>
+      <rect x="42" y="42" width="236" height="236" />
+      <rect x="42" y="42" width="236" height="236" transform="rotate(45 160 160)" />
+      <circle cx="160" cy="160" r="96" />
+    </svg>
+  );
+}
+
+/** 14 الشيخ (منظم): باب المجلس ينفتح، والشيخ ينكشف بصورة دائرية بإطار ذهبي — بنص لوحته الحالي */
+function SheikhLedScene({ fx }: SceneProps) {
+  const name = fx.data.name ?? "";
+  return (
+    <div className="mfx-st mfx-st-full mfx-sheikh">
+      <div className="mfx-sheikh-hall">
+        <div className="mfx-st-card">
+          <div className="mfx-medal">
+            <EightStar />
+            <img src={mafiaIconSrc("sheikh")} alt="" />
+          </div>
+        </div>
+        <Caption small="نقاش منظم" title={`الشيخ ${name}`} sub="يدير النقاش: الكل ساكت، وهو يسأل ويعطي الإذن بالكلام" tone="gold" />
+      </div>
+      <span className="mfx-door mfx-door-r" />
+      <span className="mfx-door mfx-door-l" />
+    </div>
+  );
+}
+
+/** 14 الشيخ (عشوائي): فقاعات كلام تطلع من الكل، والشيخ ما ينكشف */
+function SheikhOpenScene({ fx }: SceneProps) {
+  const names = (fx.data.names ?? []).slice(0, 9);
+  return (
+    <div className="mfx-st" style={sceneStyle(0.3)}>
+      <div className="mfx-st-card">
+        <div className="mfx-chat">
+          {names.map((n, i) => (
+            <span key={n} className="mfx-chat-chip">
+              {n}
+              <i className="mfx-chat-bubble" style={{ animationDelay: `calc(var(--wait) + ${(i * 0.37) % 1.6}s)` }}>
+                •••
+              </i>
+            </span>
+          ))}
+        </div>
+      </div>
+      <Caption title={fx.data.text} tone="gold" />
+    </div>
+  );
+}
+
 /** المشاهد حسب نوع المؤثر */
 const SCENES: Partial<Record<MafiaFxKind, (props: SceneProps) => React.ReactNode>> = {
   kill: KillScene,
@@ -343,6 +448,12 @@ const SCENES: Partial<Record<MafiaFxKind, (props: SceneProps) => React.ReactNode
   journalist: JournalistScene,
   bomb: BombScene,
   victim_bomb: VictimClassicScene,
+  doom: DoomScene,
+  snipe: SnipeScene,
+  snipe_shield: SnipeScene,
+  victim_snipe: SnipeScene,
+  sheikh_led: SheikhLedScene,
+  sheikh_open: SheikhOpenScene,
 };
 
 /**
