@@ -142,8 +142,8 @@ export function mafiaMorningCues(announcements: MafiaAnnouncement[], who: Mornin
     switch (a.kind) {
       case "kill": {
         const name = who.nameOf(a.targetId);
-        if (a.targetId && a.targetId === who.id && who.role) {
-          cues.push({ at, sound, fx: "victim", data: { name, role: who.role, title: "المافيا ذبحوك!", sub: "يا حرام… طلعت من اللعبة" } });
+        if (a.targetId && a.targetId === who.id) {
+          cues.push({ at, sound, fx: "victim", data: { name, title: "المافيا ذبحوك!", sub: "يا حرام… طلعت من اللعبة" } });
         } else cues.push({ at, sound, fx: kind, data: { name, text } });
         return;
       }

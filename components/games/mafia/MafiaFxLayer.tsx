@@ -60,16 +60,11 @@ function Caption({ small, title, sub, tone = "gold" }: { small?: string; title?:
 const sceneStyle = (capAt: number, extra: Record<string, string> = {}) =>
   ({ "--cw": CARD_W, "--cap-at": capAt, ...extra }) as React.CSSProperties;
 
-/** 02 الاغتيال (والمنشئ ذبح الممنوع أو الغشاش): الشق على بطاقة الاسم — والضحية على بطاقة فئته هو */
+/** 02 الاغتيال (والمنشئ ذبح الممنوع أو الغشاش): الشق على بطاقة الاسم — والضحية على بطاقة "أنت" (بدون فئته أبداً) */
 function KillScene({ fx }: SceneProps) {
   const d = fx.data;
   const personal = fx.kind === "victim" || fx.kind === "victim_hushed" || fx.kind === "victim_cheat";
-  const card =
-    fx.kind === "victim" && d.role ? (
-      <img src={mafiaCardSrc(d.role)} alt="" draggable={false} className="mfx-st-role" />
-    ) : (
-      <NameCard name={d.name} me={personal} width={CARD_W} />
-    );
+  const card = <NameCard name={d.name} me={personal} width={CARD_W} />;
   return (
     <div className="mfx-st" style={sceneStyle(0.42, { "--cut": "calc(var(--len) * 0.31)" })}>
       <span className="mfx-glow mfx-glow-red" />
