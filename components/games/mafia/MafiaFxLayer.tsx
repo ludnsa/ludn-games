@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from "react";
 import { subscribeMafiaFx, type MafiaFxEvent, type MafiaFxKind } from "@/lib/game/mafia-fx";
 import { MAFIA_BACKGROUNDS, mafiaCardSrc, mafiaIconSrc } from "@/constants/mafia";
-import { AGENT_KILLED_TEXT } from "@/lib/game/mafia-engine";
+import { AGENT_KILLED_TEXT, killAnnouncementText } from "@/lib/game/mafia-engine";
 import { NameCard } from "./MafiaParts";
 import { Brackets, HexShield, RuneCircle, SplitCard } from "./MafiaNightFx";
 import "./mafia-fx.css";
@@ -66,6 +66,9 @@ function KillScene({ fx }: SceneProps) {
   const d = fx.data;
   const personal = fx.kind === "victim" || fx.kind === "victim_hushed" || fx.kind === "victim_cheat";
   const card = <NameCard name={d.name} me={personal} width={CARD_W} />;
+  // الضحية العميل: "تم اغتيال العميل" تطلع مرة وحدة بالمؤثر (الكلمة الصغيرة)، والعنوان نص الذبح بدونها.
+  // سطر النتيجة بعد المؤثر يظل كامل (نص الإعلان نفسه)
+  const title = personal ? d.title : fx.kind === "kill" && d.agentKilled && d.name ? killAnnouncementText(d.name) : d.text;
   return (
     <div className="mfx-st" style={sceneStyle(0.42, { "--cut": "calc(var(--len) * 0.31)" })}>
       <span className="mfx-glow mfx-glow-red" />
@@ -77,7 +80,7 @@ function KillScene({ fx }: SceneProps) {
       </div>
       <Caption
         small={fx.kind === "kill" ? (d.agentKilled ? AGENT_KILLED_TEXT : "تم الاغتيال") : undefined}
-        title={personal ? d.title : d.text}
+        title={title}
         sub={personal ? d.sub : undefined}
         tone="red"
       />
