@@ -24,8 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { MAFIA_SKIP_KEY, blastText, isSecretVote } from "@/lib/game/mafia-engine";
-import { FX_TEXT_GAP_MS, mafiaMorningTextSchedule, VOTE_TEXT_AT_MS, type MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
-import { mafiaFxSeconds } from "@/lib/game/mafia-fx";
+import { mafiaMorningSchedule, morningLineWaitsFx, type MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
 import {
   AnnouncementIcon,
   DiscussionTimePicker,
@@ -47,8 +46,9 @@ function votersOf(room: MafiaRoom, key: string, nameOf: (id: string) => string):
 
 export function MafiaMorning({ ctx }: { ctx: MafiaGameCtx }) {
   const announcements = ctx.room?.announcements ?? [];
-  // كل سطر بعد ما يخلص مؤثره (نفس المعلومة ما تطلع مرتين فوق بعض). فتح الصفحة بنص الصباح: كلها على طول
-  const textAt = mafiaMorningTextSchedule(announcements);
+  // السطر اللي له مؤثر: بعد ما ينشال مؤثره (نفس المعلومة ما تطلع فوق بعض) — متخفي ومكانه محجوز، ولما يجي وقته
+  // ينركّب من جديد (key) فتشتغل حركته. اللي بدون مؤثر: بوقته مثل قبل. فتح الصفحة بنص الصباح: كلها على طول
+  const schedule = mafiaMorningSchedule(announcements);
   const live = ctx.phaseLive;
   // الاختيار محلي (فوري)، وينحفظ مع ضغطة "ابدأ النقاش"
   const [discussion, setDiscussion] = useState(
@@ -62,18 +62,22 @@ export function MafiaMorning({ ctx }: { ctx: MafiaGameCtx }) {
       <h2 className="font-display text-center whitespace-nowrap text-[clamp(1.1rem,5.8vw,1.75rem)] leading-tight mb-1">
         صباح الخير! هذا اللي صار بالليل
       </h2>
-      {announcements.map((a, i) => (
-        <div
-          key={i}
-          className={`flex items-center gap-2.5 p-2.5 rounded-2xl border animate-in fade-in slide-in-from-bottom-4 ${
-            a.kind === "kill" ? "bg-linear-to-l from-ludn-surface/95 to-rose-900/40 border-rose-500/45" : "bg-ludn-surface/95 border-ludn-line"
-          }`}
-          style={{ animationDelay: `${live ? textAt[i] : 0}ms`, animationDuration: "600ms", animationFillMode: "both" }}
-        >
-          <AnnouncementIcon kind={a.kind} className="w-10 h-10" />
-          <p className="text-[15px] font-black leading-snug">{a.text}</p>
-        </div>
-      ))}
+      {announcements.map((a, i) => {
+        const fx = morningLineWaitsFx(a);
+        const wait = live && fx && !ctx.fxTextShown(`m${i}`);
+        return (
+          <div
+            key={wait ? `w${i}` : i}
+            className={`flex items-center gap-2.5 p-2.5 rounded-2xl border animate-in fade-in slide-in-from-bottom-4 ${
+              a.kind === "kill" ? "bg-linear-to-l from-ludn-surface/95 to-rose-900/40 border-rose-500/45" : "bg-ludn-surface/95 border-ludn-line"
+            } ${wait ? "invisible" : ""}`}
+            style={{ animationDelay: `${live && !fx ? schedule[i] : 0}ms`, animationDuration: "600ms", animationFillMode: "both" }}
+          >
+            <AnnouncementIcon kind={a.kind} className="w-10 h-10" />
+            <p className="text-[15px] font-black leading-snug">{a.text}</p>
+          </div>
+        );
+      })}
       {/* تحت النتائج: النتائج تظل بدون وقت، لين المنشئ يختار وقت النقاش ويبدأه */}
       {ctx.isHost ? (
         <Panel className="grid gap-2.5">
@@ -145,19 +149,19 @@ function SheikhPicker({ ctx }: { ctx: MafiaGameCtx }) {
 
 /**
  * نوع النقاش اللي اختاره الشيخ — منظم: بطاقته واسمه للكل.
- * delayMs: مؤثر الشيخ فيه نفس النص، فاللوحة تطلع بعد ما يخلص (لو دخلت النقاش مباشرة)
+ * مؤثر الشيخ فيه نفس النص: لو دخلت النقاش مباشرة، اللوحة متخفية (مكانها محجوز) لين ينشال المؤثر، وبعدها تنركّب بحركتها
  */
-function SheikhRule({ ctx, rule, delayMs }: { ctx: MafiaGameCtx; rule: MafiaAnnouncement; delayMs: number }) {
-  const wait = { animationDelay: `${delayMs}ms`, animationFillMode: "both" } as const;
+function SheikhRule({ ctx, rule }: { ctx: MafiaGameCtx; rule: MafiaAnnouncement }) {
+  const wait = ctx.phaseLive && !ctx.fxTextShown("sheikh");
   if (rule.kind === "sheikh_open") {
     return (
-      <p className={`${INFO} flex items-center justify-center gap-2 p-2 animate-in fade-in duration-500`} style={wait}>
+      <p key={wait ? "w" : "s"} className={`${INFO} flex items-center justify-center gap-2 p-2 ${wait ? "invisible" : ""}`}>
         <RoleIcon role="sheikh" className="w-9 h-9" /> نقاش عشوائي: الكل يتكلم
       </p>
     );
   }
   return (
-    <div className="animate-in fade-in duration-300" style={wait}>
+    <div key={wait ? "w" : "s"} className={wait ? "invisible" : ""}>
     <Panel className="border-ludn-gold/60 flex items-center gap-4 animate-in zoom-in-95 duration-500">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={mafiaCardSrc("sheikh")} alt="الشيخ" draggable={false} className="w-24 sm:w-28 shrink-0 rounded-xl" />
@@ -295,13 +299,7 @@ export function MafiaDiscussion({ ctx }: { ctx: MafiaGameCtx }) {
         <SnipeCard key={i} shot={s} />
       ))}
 
-      {sheikhRule && (
-        <SheikhRule
-          ctx={ctx}
-          rule={sheikhRule}
-          delayMs={ctx.phaseLive ? mafiaFxSeconds(sheikhRule.kind === "sheikh_led" ? "sheikh_led" : "sheikh_open") * 1000 + FX_TEXT_GAP_MS : 0}
-        />
-      )}
+      {sheikhRule && <SheikhRule ctx={ctx} rule={sheikhRule} />}
 
       {/* نتائج الليل تظل قدامهم طول النقاش عشان يحللون */}
       {results.length > 0 && (
@@ -439,19 +437,20 @@ export function MafiaVoteResult({ ctx }: { ctx: MafiaGameCtx }) {
   }
   // المؤثر اشتغل (دخلت النتيجة مباشرة): النص اللي فيه نفس معلومته ما يطلع فوقه أبداً —
   // التخطي والتعادل: الختم بس (النص متخفي ومكانه محجوز). الطرد: النص بعد الطيحة. المنتقم: مربعه بعد الانفجار
-  // (وبعد الحماية أو الدرع لو هدفه نجا). بعد تحديث الصفحة (ما فيه مؤثر): النص على طول، بدون ختم
+  // (وبعد الحماية أو الدرع لو هدفه نجا) — متخفي ومكانه محجوز، ولما يجي وقته ينركّب (key) فتشتغل حركته.
+  // بعد تحديث الصفحة (ما فيه مؤثر): النص على طول، بدون ختم
   const live = ctx.phaseLive;
   const stamped = live && result.reason !== "player";
-  const textWait = live && result.reason === "player" ? VOTE_TEXT_AT_MS.kick : 0;
-  const bombWait = !live ? 0 : result.bombBlocked ? VOTE_TEXT_AT_MS.blocked : VOTE_TEXT_AT_MS.bomb;
+  const kickWait = live && result.reason === "player" && !ctx.fxTextShown("kick");
+  const bombWait = live && !ctx.fxTextShown("bomb");
 
   return (
     <div className="flex flex-col items-center justify-center py-6 text-center">
       <Icon size={72} strokeWidth={1.4} className="mb-4 text-ludn-fg/90 animate-in zoom-in-50 duration-500" />
       <div className="relative">
         <p
-          className={`font-display text-[30px] leading-tight animate-in fade-in slide-in-from-bottom-4 duration-700 ${stamped ? "invisible" : ""}`}
-          style={{ animationDelay: `${textWait}ms`, animationFillMode: "both" }}
+          key={kickWait ? "w" : "s"}
+          className={`font-display text-[30px] leading-tight animate-in fade-in slide-in-from-bottom-4 duration-700 ${stamped || kickWait ? "invisible" : ""}`}
         >
           {text}
         </p>
@@ -462,8 +461,8 @@ export function MafiaVoteResult({ ctx }: { ctx: MafiaGameCtx }) {
       )}
       {(result.bombId || result.bombBlocked) && (
         <p
-          className="mt-4 p-3.5 rounded-[22px] bg-orange-950/70 border border-orange-600/70 text-xl font-black leading-snug animate-in zoom-in-95 duration-500 flex items-center gap-3 text-right"
-          style={{ animationDelay: `${bombWait}ms`, animationFillMode: "both" }}
+          key={bombWait ? "w" : "s"}
+          className={`mt-4 p-3.5 rounded-[22px] bg-orange-950/70 border border-orange-600/70 text-xl font-black leading-snug animate-in zoom-in-95 duration-500 flex items-center gap-3 text-right ${bombWait ? "invisible" : ""}`}
         >
           <RoleIcon role="suicide" className="w-14 h-14" />
           <span>

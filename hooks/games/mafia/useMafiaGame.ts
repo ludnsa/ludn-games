@@ -104,20 +104,22 @@ export function mafiaMorningSchedule(announcements: MafiaAnnouncement[]): number
   return schedule;
 }
 
-/** هامش بين نهاية المؤثر وظهور النص اللي فيه نفس معلومته (آخر لحظة من المؤثر ما تلتقي ببداية النص) */
-export const FX_TEXT_GAP_MS = 200;
+/**
+ * النص اللي فيه نفس معلومة المؤثر يطلع بعد ما ينشال المؤثر: MafiaFxLayer يشيله بعد طوله + 150ms من لحظة تشغيله،
+ * وبعدها هامش 200ms. والمؤقت يبدأ من لحظة تشغيل المؤثر نفسه (مو من رسم الشاشة): الجوال البطيء يرسم المؤثر متأخر
+ */
+const FX_TEXT_AFTER_MS = 150 + 200;
+
+/** سطر الصباح هذا له مؤثر (فينتظره يخلص لو الصباح انعرض مباشرة) */
+export const morningLineWaitsFx = (a: MafiaAnnouncement) => Boolean(MORNING_FX[a.kind]);
 
 /**
- * متى يطلع سطر كل نتيجة بشاشة الصباح (MafiaMorning) لما الصباح انعرض مباشرة: بعد ما يخلص مؤثرها، عشان السطر والمؤثر
- * (نفس المعلومة) ما يطلعون فوق بعض — والمنتقم اللي هدفه نجا: بعد الحماية أو الدرع. النتيجة اللي بدون مؤثر: بوقتها
+ * متى يطلع سطر كل نتيجة بشاشة الصباح (MafiaMorning) لما الصباح انعرض مباشرة (من لحظة تشغيل مؤثرات الصباح): بعد ما
+ * ينشال مؤثرها، عشان السطر والمؤثر (نفس المعلومة) ما يطلعون فوق بعض — والمنتقم اللي هدفه نجا: بعد الحماية أو الدرع
  */
-export function mafiaMorningTextSchedule(announcements: MafiaAnnouncement[]): number[] {
+function mafiaMorningTextSchedule(announcements: MafiaAnnouncement[]): number[] {
   const schedule = mafiaMorningSchedule(announcements);
-  return announcements.map((a, i) =>
-    MORNING_FX[a.kind]
-      ? schedule[i] + (bombBlocked(a) ? MORNING_SLOT_MS : 0) + MORNING_FX_SECONDS * 1000 + FX_TEXT_GAP_MS
-      : schedule[i]
-  );
+  return announcements.map((a, i) => schedule[i] + (bombBlocked(a) ? MORNING_SLOT_MS : 0) + MORNING_FX_SECONDS * 1000 + FX_TEXT_AFTER_MS);
 }
 
 /** أنا (للنسخ الخاصة) وأسماء اللاعبين (للإعلانات اللي فيها اسم بدون معرّف) */
@@ -251,7 +253,7 @@ interface DeathHold {
 /** مؤثر موتي انجدول ويخلص بعد ms: الشريط يطلع بعدها (بمؤقتات، مو وسط الرسم) */
 function releaseDeathLater(set: Dispatch<SetStateAction<DeathHold>>, ms: number) {
   setTimeout(() => set((d) => (d.scheduled ? d : { ...d, scheduled: true })), 0);
-  setTimeout(() => set((d) => (d.fxDone ? d : { ...d, fxDone: true })), ms + FX_TEXT_GAP_MS);
+  setTimeout(() => set((d) => (d.fxDone ? d : { ...d, fxDone: true })), ms + FX_TEXT_AFTER_MS);
 }
 
 /** شاشة النهاية: أول قلبة بطاقة (ثواني بعد بدايتها) — صوت الفوز يتزامن عليها */
@@ -265,13 +267,13 @@ const VOTE_FOLLOW_SECONDS = 2.6;
 const VOTE_BOMB_AT_MS = VOTE_DOOM_SECONDS * 1000 + 150;
 const VOTE_FOLLOW_AT_MS = VOTE_BOMB_AT_MS + VOTE_BOMB_SECONDS * 1000 + 150;
 /**
- * نصوص شاشة النتيجة (MafiaVoteResult) فيها نفس معلومة المؤثرات، فتطلع بعد ما يخلص مؤثرها (ملي ثانية من بداية النتيجة):
+ * نصوص شاشة النتيجة (MafiaVoteResult) فيها نفس معلومة المؤثرات، فتطلع بعد ما ينشال مؤثرها (ملي ثانية من تشغيل الطيحة):
  * "فلان طلع بالتصويت!" بعد الطيحة، ومربع المنتقم بعد الانفجار — أو بعد الحماية أو الدرع لو هدفه نجا
  */
-export const VOTE_TEXT_AT_MS = {
-  kick: VOTE_DOOM_SECONDS * 1000 + FX_TEXT_GAP_MS,
-  bomb: VOTE_BOMB_AT_MS + VOTE_BOMB_SECONDS * 1000 + FX_TEXT_GAP_MS,
-  blocked: VOTE_FOLLOW_AT_MS + VOTE_FOLLOW_SECONDS * 1000 + FX_TEXT_GAP_MS,
+const VOTE_TEXT_AT_MS = {
+  kick: VOTE_DOOM_SECONDS * 1000 + FX_TEXT_AFTER_MS,
+  bomb: VOTE_BOMB_AT_MS + VOTE_BOMB_SECONDS * 1000 + FX_TEXT_AFTER_MS,
+  blocked: VOTE_FOLLOW_AT_MS + VOTE_FOLLOW_SECONDS * 1000 + FX_TEXT_AFTER_MS,
 } as const;
 
 /** شاشة "الليل بدأ" بالحماسي: ثانيتين قبل أول دور. بالسريع: شريط صغير فوق المهمة (ما يغطيها) */
@@ -1040,6 +1042,11 @@ export function useMafiaGame(
   const phaseLive = room !== null && openSeq?.room === room.room_code && room.phase_seq !== openSeq.seq;
   /** شاشة النهاية: كم تنتظر (انفجار المنتقم أو الطلقة اللي حسمت اللعبة يخلص أول) */
   const [endIntro, setEndIntro] = useState<{ seq: number; ms: number } | null>(null);
+  /**
+   * نصوص المرحلة اللي فيها نفس معلومة مؤثر (مفاتيح): تنفتح بمؤقت يبدأ مع تشغيل المؤثر نفسه (FX_TEXT_AFTER_MS) —
+   * kick وbomb (النتيجة)، m<رقم السطر> (الصباح وشريط الممنوع)، sheikh (النقاش)، end (النهاية)
+   */
+  const [revealed, setRevealed] = useState<{ seq: number; keys: string[] }>({ seq: -1, keys: [] });
   /** شاشة "الليل بدأ" (01): رقم المرحلة اللي تطلع فيها — تختفي لحالها بعد وقتها */
   const [nightIntroSeq, setNightIntroSeq] = useState<number | null>(null);
   useEffect(() => {
@@ -1052,6 +1059,14 @@ export function useMafiaGame(
     setLivePhaseSeq(room.phase_seq);
 
     const timers = phaseTimers.current;
+    const revealSeq = room.phase_seq;
+    const reveal = (key: string, ms: number) =>
+      timers.push(
+        setTimeout(
+          () => setRevealed((r) => (r.seq !== revealSeq ? { seq: revealSeq, keys: [key] } : r.keys.includes(key) ? r : { seq: revealSeq, keys: [...r.keys, key] })),
+          ms
+        )
+      );
     switch (room.phase) {
       case "reveal":
         // موسيقى كشف الأدوار مع قلبة البطاقة (3 ثواني — تخلص قبل الليل).
@@ -1085,6 +1100,10 @@ export function useMafiaGame(
         // المؤثرات الكبيرة مرة وحدة بالصباح، بالترتيب (وقت النقاش النتائج قائمة ثابتة)
         const cues = mafiaMorningCues(room.announcements, whoRef.current());
         cues.forEach((c) => timers.push(setTimeout(() => cueMafia(c.sound, c.fx, { data: c.data, silent: !c.sound }), c.at)));
+        // كل سطر له مؤثر (وشريط الممنوع): بعد ما ينشال مؤثره
+        mafiaMorningTextSchedule(room.announcements).forEach((ms, i) => {
+          if (morningLineWaitsFx(room.announcements[i])) reveal(`m${i}`, ms);
+        });
         // مت بالليل: شريط "طلعت من اللعبة" ينتظر مؤثر موتي يخلص
         const myDeath = cues.find((c) => c.fx === "victim" || c.fx === "victim_bomb");
         if (myDeath) releaseDeathLater(setDeath, myDeath.at + mafiaFxSeconds(myDeath.fx) * 1000);
@@ -1108,6 +1127,10 @@ export function useMafiaGame(
           cueMafia("horror", "victim_doom", { data: { name, ...DEATH_ME }, length: VOTE_DOOM_SECONDS });
           releaseDeathLater(setDeath, VOTE_DOOM_SECONDS * 1000);
         } else cueMafia("horror", "doom", { data: { name, text: `${name} طلع بالتصويت!` }, length: VOTE_DOOM_SECONDS });
+        // "فلان طلع بالتصويت!" بعد الطيحة، ومربع المنتقم بعد الانفجار (أو بعد الحماية أو الدرع)
+        reveal("kick", VOTE_TEXT_AT_MS.kick);
+        if (result.bombId) reveal("bomb", VOTE_TEXT_AT_MS.bomb);
+        if (result.bombBlocked) reveal("bomb", VOTE_TEXT_AT_MS.blocked);
         // المنتقم طلع بالتصويت: ينفجر بعدها على آخر واحد اختاره (وكل شي يخلص قبل ما تنتهي المرحلة)
         const bombAt = VOTE_BOMB_AT_MS;
         if (result.bombId && result.bombId === who.id) releaseDeathLater(setDeath, VOTE_BOMB_AT_MS + VOTE_BOMB_SECONDS * 1000);
@@ -1147,11 +1170,15 @@ export function useMafiaGame(
         const rule = room.announcements.find((a) => a.kind === "sheikh_led" || a.kind === "sheikh_open");
         if (rule) {
           const who = whoRef.current();
-          if (rule.kind === "sheikh_led") cueMafia(null, "sheikh_led", { data: { name: who.nameOf(rule.targetId) }, silent: true });
-          else {
-            const alive = playersRef.current.filter((p) => p.is_alive).map((p) => p.display_name);
-            cueMafia(null, "sheikh_open", { data: { names: alive, text: rule.text }, silent: true });
-          }
+          const len =
+            rule.kind === "sheikh_led"
+              ? cueMafia(null, "sheikh_led", { data: { name: who.nameOf(rule.targetId) }, silent: true })
+              : cueMafia(null, "sheikh_open", {
+                  data: { names: playersRef.current.filter((p) => p.is_alive).map((p) => p.display_name), text: rule.text },
+                  silent: true,
+                });
+          // لوحة نوع النقاش (نفس نص المؤثر): بعد ما ينشال
+          reveal("sheikh", len * 1000 + FX_TEXT_AFTER_MS);
         }
         break;
       }
@@ -1177,6 +1204,8 @@ export function useMafiaGame(
           introMs = Math.max(introMs, unseen ? full : shotFxUntil.current - Date.now());
         }
         setEndIntro({ seq: room.phase_seq, ms: Math.max(0, introMs) });
+        // لوحة الحسم (نفس معلومة الانفجار أو الطلقة): بعد ما يخلص المؤثر
+        reveal("end", Math.max(0, introMs));
         // صوت الفوز على أول قلبة بطاقة بشاشة النهاية
         const intro = Math.max(0, introMs) / 1000;
         if (isJokerWin(room)) {
@@ -1670,7 +1699,7 @@ export function useMafiaGame(
       : cueMafia("horror", "hushed", { data: { name: who.nameOf(lastHushedId), icon, text: lastHushedText } });
     // سطره بنتائج النقاش (وشريط موتي) يطلع بعد ما يخلص المؤثر
     const count = hushedCount;
-    setTimeout(() => setTextShown((s) => (s && s.hushed < count ? { ...s, hushed: count } : s)), len * 1000 + FX_TEXT_GAP_MS);
+    setTimeout(() => setTextShown((s) => (s && s.hushed < count ? { ...s, hushed: count } : s)), len * 1000 + FX_TEXT_AFTER_MS);
     if (mine) releaseDeathLater(setDeath, len * 1000);
   }, [roomLoaded, hushedCount, lastHushedId, lastHushedCheat, lastHushedText]);
 
@@ -1694,7 +1723,7 @@ export function useMafiaGame(
     // بطاقة الطلقة بالنقاش (وشريط موتي) تطلع بعد ما يخلص مؤثر الطلقة (والدرع بعده)
     const count = shotCount;
     const showCard = (ms: number) =>
-      setTimeout(() => setTextShown((s) => (s && s.shots < count ? { ...s, shots: count } : s)), ms + FX_TEXT_GAP_MS);
+      setTimeout(() => setTextShown((s) => (s && s.shots < count ? { ...s, shots: count } : s)), ms + FX_TEXT_AFTER_MS);
     const mine = Boolean(lastShotTarget && lastShotTarget === meIdRef.current);
     const who = whoRef.current();
     const name = who.nameOf(lastShotTarget);
@@ -1732,8 +1761,8 @@ export function useMafiaGame(
     shotsShown: room && textShown?.room === room.room_code ? textShown.shots : shotCount,
     hushedShown: room && textShown?.room === room.room_code ? textShown.hushed : hushedCount,
     endIntroMs: room !== null && endIntro?.seq === room.phase_seq ? endIntro.ms : 0,
-    /** دخلت شاشة النهاية مباشرة وللحين ما انحسب كم تنتظر (أول رسم): لوحة الحسم تتخفى لين ينحسب */
-    endIntroPending: room !== null && room.phase === "ended" && phaseLive && endIntro?.seq !== room.phase_seq,
+    /** النص اللي فيه نفس معلومة مؤثر هالمرحلة يطلع؟ (المرحلة انعرضت مباشرة: بعد ما ينشال المؤثر. وإلا: على طول) */
+    fxTextShown: (key: string) => !phaseLive || (room !== null && revealed.seq === room.phase_seq && revealed.keys.includes(key)),
     nightIntro: room !== null && room.phase === "night_act" && nightIntroSeq === room.phase_seq,
     room,
     players,

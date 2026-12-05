@@ -35,6 +35,8 @@ export default function MafiaGameOver({ ctx }: { ctx: MafiaGameCtx }) {
     : [];
   // إعلانات النهاية تحت البطاقة (ليلة الحسم أو الطلقة) — إعلان الجوكر نفسه هو البطاقة فوق
   const endNotes = (room.announcements ?? []).filter((a) => a.kind !== "joker_win");
+  // الانفجار أو الطلقة اللي حسمت اللعبة (نفس المعلومة) ينشال أول: اللوحة متخفية (مكانها محجوز) وبعدها تنركّب بحركتها
+  const endWait = ctx.phaseLive && !ctx.fxTextShown("end");
 
   return (
     <div className="flex flex-col gap-3">
@@ -66,12 +68,8 @@ export default function MafiaGameOver({ ctx }: { ctx: MafiaGameCtx }) {
       )}
 
       {/* اللعبة انحسمت بالليل (مين مات في ليلة الحسم)، أو بطلقة القناص */}
-      {/* الانفجار أو الطلقة اللي حسمت اللعبة (نفس المعلومة) يخلص أول، مثل انتظار شاشة الفوز */}
       {endNotes.length > 0 && (
-        <div
-          className={`animate-in fade-in duration-300 ${ctx.endIntroPending ? "invisible" : ""}`}
-          style={{ animationDelay: `${ctx.phaseLive ? ctx.endIntroMs : 0}ms`, animationFillMode: "both" }}
-        >
+        <div key={endWait ? "w" : "s"} className={endWait ? "invisible" : ""}>
         <Panel className="border-rose-500/40">
           <h3 className="text-[15px] font-black mb-2 flex items-center gap-2">
             {endNotes.every((a) => a.kind === "snipe" || a.kind === "snipe_shield") ? (

@@ -25,7 +25,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { MAFIA_CONFIG, MAFIA_GAME } from "@/constants/mafia";
-import { mafiaMorningTextSchedule, type MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
+import type { MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
 import type { MafiaPhase } from "@/types";
 import {
   ClosedCard,
@@ -121,9 +121,9 @@ export default function MafiaScreen({
   const phase = room.phase;
   const isNight = NIGHT_PHASES.includes(phase);
   const isDead = !me.alive && phase !== "lobby" && phase !== "ended" && phase !== "closed";
-  // الممنوع: شريطه نفس نص مؤثره بالصباح ("أنت ممنوع من الكلام اليوم!") — يطلع بعد ما يخلص المؤثر
+  // الممنوع: شريطه نفس نص مؤثره بالصباح ("أنت ممنوع من الكلام اليوم!") — متخفي (مكانه محجوز) لين ينشال المؤثر
   const silenceIdx = phase === "morning" && ctx.phaseLive ? (room.announcements ?? []).findIndex((a) => a.kind === "silence") : -1;
-  const silencedAt = silenceIdx >= 0 ? mafiaMorningTextSchedule(room.announcements)[silenceIdx] : 0;
+  const silenceWait = silenceIdx >= 0 && !ctx.fxTextShown(`m${silenceIdx}`);
   const showTimer =
     phase !== "discussion" && phase !== "morning" && phase !== "lobby" && phase !== "ended" && phase !== "closed";
   const PhaseIcon = PHASE_ICON[phase];
@@ -206,8 +206,8 @@ export default function MafiaScreen({
       {/* المسكت: الممنوع من الكلام يشوف تنبيه، وبالتصويت الكل يتذكر مين الممنوع */}
       {ctx.silencedId && ctx.silencedId === me.id && (
         <div
-          className="text-center p-3.5 rounded-[22px] bg-sky-950/70 border border-sky-600/70 animate-in zoom-in-95"
-          style={{ animationDelay: `${silencedAt}ms`, animationFillMode: "both" }}
+          key={silenceWait ? "w" : "s"}
+          className={`text-center p-3.5 rounded-[22px] bg-sky-950/70 border border-sky-600/70 animate-in zoom-in-95 ${silenceWait ? "invisible" : ""}`}
         >
           <RoleIcon role="silencer" className="w-14 h-14 mx-auto mb-1.5" />
           <p className="font-display text-2xl leading-tight">أنت ممنوع من الكلام اليوم!</p>
