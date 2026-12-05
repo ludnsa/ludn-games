@@ -6,6 +6,13 @@
  *   npm run sim:mafia -- --seed 7 (عشوائية ثابتة قابلة للتكرار)
  *   npm run sim:mafia -- --games 3000 --fair 20000
  *   npm run sim:mafia -- --only 3,4 (أقسام معيّنة بس، للتجربة — قبل الرفع لازم الكامل)
+ *   npm run sim:mafia -- --serial (كل شي بعملية وحدة، مثل قبل — للمقارنة)
+ *   npm run sim:mafia -- --workers 4 (عدد العمليات المتوازية؛ الافتراضي 6)
+ *
+ * التوازي: كل قسم مقسوم لشغلات مستقلة، والشغلات تتوزع على عمليات منفصلة (كل عملية تاخذ الشغلة الجاية
+ * لين تخلص). العملية الرئيسية تجمع الأرقام وتطبع نفس الأسطر ونفس الفحوص بترتيب الأقسام. --serial يشغّل
+ * نفس الشغلات ورا بعض بعملية وحدة. مع --seed كل شغلة عشوائيتها من البذرة ورقمها (مو من ترتيب تشغيلها).
+ * ملاحظة: معرّفات اللاعبين وبذرة قائد المافيا من crypto (مو من البذرة)، فالنتائج مو متطابقة حرفياً حتى بعملية وحدة.
  *
  * يطلع بخطأ (exit 1) لو فيه تعليق أو جولة ما انتهت بفائز أو انكشف دور أو انحياز بالتوزيع أو سيناريو ساحر فشل.
  *
@@ -31,6 +38,9 @@ import type { MafiaOptionalRole, MafiaRole, MafiaSettings } from "@/types";
 import * as mafia from "@/actions/mafia";
 import { CALM, MESSY, MafiaSim, ROLE_LABELS, clock, installClock, randomUUID, seededRandom, type GameResult, type Scenario, type Truth } from "./sim";
 import { deckFairness, fmtSeats, leaderFairness } from "./fairness";
+import { fork } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { format } from "node:util";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(`--${name}`);
@@ -48,10 +58,20 @@ const ONLY = (() => {
   return i >= 0 && args[i + 1] ? new Set(args[i + 1].split(",").map(Number)) : null;
 })();
 const section = (n: number) => !ONLY || ONLY.has(n);
+/** عملية فرعية: تستقبل شغلات من العملية الرئيسية وترجع نتائجها (ما تنشغل بيدك) */
+const WORKER = flag("worker");
+/** عدد العمليات المتوازية — --serial أو --workers 1: كل شي بعملية وحدة */
+const WORKERS = flag("serial") ? 1 : Math.max(1, Math.floor(num("workers", 6)));
 
 const HOST_USER = "00000000-0000-4000-8000-0000000000aa";
-const rnd = SEED ? seededRandom(SEED) : Math.random;
+let rnd = SEED ? seededRandom(SEED) : Math.random;
 if (SEED) Math.random = seededRandom(SEED * 7919 + 13);
+/** --seed: كل شغلة تبدأ بعشوائية من البذرة ورقمها — ما تتغير حسب أي عملية شغّلتها أو وش اشتغل قبلها */
+function seedJob(n: number) {
+  if (!SEED) return;
+  rnd = seededRandom(SEED + n * 104729);
+  Math.random = seededRandom(SEED * 7919 + 13 + n * 15485863);
+}
 
 type Agg = {
   games: number;
@@ -233,154 +253,365 @@ const fail = (msg: string) => {
 };
 const ok = (msg: string) => console.log("ok   " + msg);
 
-async function main() {
-  installClock();
-  const t0 = performance.now();
-  console.log(`محاكي المافيا — ${QUICK ? "سريع" : "كامل"}${SEED ? ` (بذرة ${SEED})` : ""}`);
+// ---------------------------------------------------------------------
+// الأقسام كشغلات مستقلة. بعملية وحدة (--serial) تشتغل ورا بعض، وبالتوازي (الافتراضي) تتوزع على عمليات
+// منفصلة: كل عملية تاخذ الشغلة الجاية لين تخلص، والرئيسية تجمع النتائج وتطبع كل قسم بترتيبه ونفس فحوصه.
+// ---------------------------------------------------------------------
 
-  if (section(1)) {
-    // ---------------------------------------------------------------
-    // 1) كل التركيبات
-    // ---------------------------------------------------------------
-    console.log("\n# 1) كل التركيبات (جولة لكل تركيبة)");
-    const sweep = newAgg();
-    let configs = 0;
-    const subsets = allOptionalSubsets();
-    // الكامل: كل الـ 64 مجموعة فئات عند 9 و13 و17 لاعب، والباقي: بدون فئات، وكل الفئات، وكل فئة لحالها؛
-    // والمافيا 1 و2 و3 والأقصى. (كل شي × كل شي = ساعة ونصف — الفائدة نفسها بدقائق)
-    // --all: فعلاً كل شي.
-    const ALL = flag("all");
-    for (const mode of ["hype", "fast"] as const) {
-      for (let players = 7; players <= 20; players++) {
-        const few = subsets.filter((s) => s.length === 0 || s.length === MAFIA_OPTIONAL_ROLES.length || s.length === 1);
-        const subsetList = QUICK ? few : ALL || [9, 13, 17].includes(players) ? subsets : few;
-        for (const optionalRoles of subsetList) {
-          const maxM = mafiaMaxMafia(players, optionalRoles);
-          const mafiaList = QUICK ? [1, maxM] : ALL ? Array.from({ length: maxM }, (_, i) => i + 1) : [1, 2, 3, maxM].filter((m) => m <= maxM);
-          for (const mafiaCount of new Set(mafiaList)) {
-            // نص التركيبات بالتصويت السري (الأعداد الفردية)، ونصها مكشوف
-            const settings: MafiaSettings = { maxPlayers: players, mafiaCount, optionalRoles, mode, ...(players % 2 ? { voteMode: "secret" as const } : {}) };
-            if (validateMafiaSettings(settings)) continue;
-            configs++;
-            const sim = new MafiaSim(CALM, rnd);
-            const r = await oneGame(sim, settings);
-            add(sweep, r);
-          }
+/** نسخة من Agg تنرسل بين العمليات (الـ Map تصير مصفوفات) */
+type SerAgg = Omit<Agg, "rolesBySeat" | "leaderSeats"> & { rolesBySeat: [number, [MafiaRole, number][]][]; leaderSeats: [number, number][] };
+const serAgg = (a: Agg): SerAgg => ({ ...a, rolesBySeat: [...a.rolesBySeat].map(([seat, m]) => [seat, [...m]]), leaderSeats: [...a.leaderSeats] });
+const deserAgg = (x: SerAgg): Agg => ({ ...x, rolesBySeat: new Map(x.rolesBySeat.map(([seat, m]) => [seat, new Map(m)])), leaderSeats: new Map(x.leaderSeats) });
+/** يجمع أرقام شغلة على أرقام شغلة ثانية (نفس الإعداد أو نفس القسم) */
+function mergeAgg(into: Agg, from: Agg) {
+  into.games += from.games;
+  for (const [k, v] of Object.entries(from.winners)) into.winners[k] = (into.winners[k] ?? 0) + v;
+  into.nights += from.nights;
+  into.hangs.push(...from.hangs);
+  into.violations.push(...from.violations);
+  for (const [seat, m] of from.rolesBySeat) {
+    const t = into.rolesBySeat.get(seat) ?? new Map<MafiaRole, number>();
+    for (const [role, n] of m) t.set(role, (t.get(role) ?? 0) + n);
+    into.rolesBySeat.set(seat, t);
+  }
+  for (const [seat, n] of from.leaderSeats) into.leaderSeats.set(seat, (into.leaderSeats.get(seat) ?? 0) + n);
+  into.leadMoves += from.leadMoves;
+  const m = into.magician;
+  const fm = from.magician;
+  m.games += fm.games;
+  m.offered += fm.offered;
+  for (const [k, v] of Object.entries(fm.picked)) m.picked[k] = (m.picked[k] ?? 0) + v;
+  m.actedSameNight += fm.actedSameNight;
+  m.diedSameNight += fm.diedSameNight;
+  m.missed += fm.missed;
+  m.declined += fm.declined;
+  m.announced += fm.announced;
+  for (const k of Object.keys(from.agent) as (keyof Agg["agent"])[]) into.agent[k] += from.agent[k];
+  for (const k of Object.keys(from.sniper) as (keyof Agg["sniper"])[]) into.sniper[k] += from.sniper[k];
+  for (const k of Object.keys(from.rulesTried) as (keyof Agg["rulesTried"])[]) into.rulesTried[k] += from.rulesTried[k];
+  into.dbOps += from.dbOps;
+}
+
+/** القسم 1: كل التركيبات — نفس القائمة بالضبط (الشغلات تتقاسمها بالتناوب) */
+function sweepConfigs(): MafiaSettings[] {
+  const out: MafiaSettings[] = [];
+  const subsets = allOptionalSubsets();
+  // الكامل: كل الـ 64 مجموعة فئات عند 9 و13 و17 لاعب، والباقي: بدون فئات، وكل الفئات، وكل فئة لحالها؛
+  // والمافيا 1 و2 و3 والأقصى. (كل شي × كل شي = ساعة ونصف — الفائدة نفسها بدقائق)
+  // --all: فعلاً كل شي.
+  const ALL = flag("all");
+  for (const mode of ["hype", "fast"] as const) {
+    for (let players = 7; players <= 20; players++) {
+      const few = subsets.filter((x) => x.length === 0 || x.length === MAFIA_OPTIONAL_ROLES.length || x.length === 1);
+      const subsetList = QUICK ? few : ALL || [9, 13, 17].includes(players) ? subsets : few;
+      for (const optionalRoles of subsetList) {
+        const maxM = mafiaMaxMafia(players, optionalRoles);
+        const mafiaList = QUICK ? [1, maxM] : ALL ? Array.from({ length: maxM }, (_, i) => i + 1) : [1, 2, 3, maxM].filter((m) => m <= maxM);
+        for (const mafiaCount of new Set(mafiaList)) {
+          // نص التركيبات بالتصويت السري (الأعداد الفردية)، ونصها مكشوف
+          const settings: MafiaSettings = { maxPlayers: players, mafiaCount, optionalRoles, mode, ...(players % 2 ? { voteMode: "secret" as const } : {}) };
+          if (validateMafiaSettings(settings)) continue;
+          out.push(settings);
         }
       }
     }
-    console.log(`تركيبات: ${configs} | فائز: ${JSON.stringify(sweep.winners)} | معدل الليالي ${(sweep.nights / sweep.games).toFixed(1)} | معدل عمليات القاعدة للجولة ${Math.round(sweep.dbOps / sweep.games)}`);
-    if (sweep.agent.games) console.log(`العميل بـ ${sweep.agent.games} جولة: سرّب ${sweep.agent.leaks} مرة، المافيا شافوه بنفس اللحظة ${sweep.agent.sameMoment}`);
-    console.log(`محاولات مخالفة انرسلت للسيرفر وانرفضت: العميل يختار نفسه ${sweep.rulesTried.agentSelf} مرة، الساحر ياخذ عميل أو قناص أو جوكر ميت ${sweep.rulesTried.magicianNew} مرة`);
-    if (sweep.sniper.games) console.log(`القناص بـ ${sweep.sniper.games} جولة: أطلق ${sweep.sniper.shots}، طلّع ${sweep.sniper.killed}، صدها الجندي ${sweep.sniper.shielded}، حسمت ${sweep.sniper.wins}`);
-    if (sweep.hangs.length) fail(`تعليق في ${sweep.hangs.length} تركيبة:\n  ` + sweep.hangs.slice(0, 10).join("\n  "));
-    else ok("ما فيه تعليق في أي تركيبة");
-    if (sweep.winners.none) fail(`${sweep.winners.none} جولة ما انتهت بفائز`);
-    else ok("كل الجولات انتهت بفائز");
-    if (sweep.violations.length) fail(`${sweep.violations.length} مخالفة:\n  ` + [...new Set(sweep.violations)].slice(0, 15).join("\n  "));
-    else ok("ما فيه دور انكشف لغير صاحبه، والحالات متطابقة");
   }
+  return out;
+}
 
+/** القسم 2: إعدادات الجولات المشاغبة */
+const messyConfigs = (): MafiaSettings[] => [
+  { maxPlayers: 11, mafiaCount: 3, optionalRoles: ["magician", "journalist", "soldier", "suicide", "silencer", "sheikh"], mode: "fast" },
+  { maxPlayers: 11, mafiaCount: 3, optionalRoles: ["magician", "journalist", "soldier", "suicide", "silencer", "sheikh"], mode: "hype", voteMode: "secret" },
+  { maxPlayers: 7, mafiaCount: 2, optionalRoles: ["magician", "soldier"], mode: "hype" },
+  { maxPlayers: 20, mafiaCount: 4, optionalRoles: ["magician", "journalist", "soldier", "suicide", "silencer", "sheikh"], mode: "fast", voteMode: "secret" },
+  // كل الفئات (ومنها الجديدة)
+  allRoles("hype"),
+  allRoles("fast", { voteMode: "secret" }),
+];
+
+/** كم شغلة للقسم 1 (بالتناوب على التركيبات)، وكم شغلة لنص "غرفة جديدة لكل جولة" بكل إعداد بالقسم 2 */
+const S1_CHUNKS = 12;
+const S2_PARTS = 4;
+
+type JobOut = { agg?: SerAgg; configs?: number };
+/** cost: تقدير تقريبي للوقت (ثواني على الشاحن) — الأطول يبدأ أول عشان ما تتأخر النهاية */
+type Job = { id: string; section: number; cost: number; run: () => Promise<JobOut | void> };
+type JobResult = { id: string; lines: string[]; failed: boolean; ms: number; out?: JobOut; error?: string };
+
+function buildJobs(): Job[] {
+  const jobs: Job[] = [];
+  if (section(1)) {
+    for (let k = 0; k < S1_CHUNKS; k++) {
+      jobs.push({
+        id: `1:${k}`,
+        section: 1,
+        cost: 45,
+        run: async () => {
+          const agg = newAgg();
+          let configs = 0;
+          const all = sweepConfigs();
+          for (let i = k; i < all.length; i += S1_CHUNKS) {
+            configs++;
+            const sim = new MafiaSim(CALM, rnd);
+            add(agg, await oneGame(sim, all[i]));
+          }
+          return { agg: serAgg(agg), configs };
+        },
+      });
+    }
+  }
   if (section(2)) {
-    // ---------------------------------------------------------------
-    // 2) جولات عشوائية بسلوك مشاغب
-    // ---------------------------------------------------------------
-    console.log(`\n# 2) جولات عشوائية بسلوك مشاغب (${GAMES} لكل إعداد)`);
-    const messyConfigs: MafiaSettings[] = [
-      { maxPlayers: 11, mafiaCount: 3, optionalRoles: ["magician", "journalist", "soldier", "suicide", "silencer", "sheikh"], mode: "fast" },
-      { maxPlayers: 11, mafiaCount: 3, optionalRoles: ["magician", "journalist", "soldier", "suicide", "silencer", "sheikh"], mode: "hype", voteMode: "secret" },
-      { maxPlayers: 7, mafiaCount: 2, optionalRoles: ["magician", "soldier"], mode: "hype" },
-      { maxPlayers: 20, mafiaCount: 4, optionalRoles: ["magician", "journalist", "soldier", "suicide", "silencer", "sheikh"], mode: "fast", voteMode: "secret" },
-      // كل الفئات (ومنها الجديدة)
-      allRoles("hype"),
-      allRoles("fast", { voteMode: "secret" }),
-    ];
-    for (const settings of messyConfigs) {
-      const agg = newAgg();
-      const sim = new MafiaSim(MESSY, rnd, 0);
-      // نصهم بغرفة جديدة لكل جولة، ونصهم "جولة جديدة بنفس اللاعبين"
+    messyConfigs().forEach((settings, c) => {
+      // نصهم بغرفة جديدة لكل جولة (مقسومين على شغلات)، ونصهم "جولة جديدة بنفس اللاعبين" (شغلة وحدة: نفس الغرفة ورا بعض)
       const half = Math.floor(GAMES / 2);
-      for (let i = 0; i < half; i++) add(agg, await oneGame(sim, settings));
-      await sameRoomGames(sim, settings, GAMES - half, agg);
-      const z = zMax(agg, settings);
-      const leaderSeats = [...agg.leaderSeats.entries()].sort((a, b) => a[0] - b[0]).map(([s, n]) => `${s}:${n}`).join(" ");
-      console.log(`${label(settings)}: ${agg.games} جولة | فائز ${JSON.stringify(agg.winners)} | ليالي ${(agg.nights / agg.games).toFixed(1)} | توزيع max|z|=${z.maxZ} (${z.worst}، احتمال الصدفة ${z.pChance.toPrecision(2)}) | قائد الليلة 1 حسب المقعد: ${leaderSeats} | القرار انتقل لعضو ثاني ${agg.leadMoves} مرة`);
-      if (agg.magician.games) {
-        const m = agg.magician;
-        console.log(`   الساحر: عُرض عليه ${m.offered}/${m.games}، اختار ${JSON.stringify(m.picked)}، عدّى ${m.declined}، لعب بفئته بنفس الليلة ${m.actedSameNight}، مات بنفس الليلة ${m.diedSameNight}، مهمته ما وصلته ${m.missed}، إعلان الصباح ${m.announced}`);
+      const heavy = settings.maxPlayers >= 14 ? 1.4 : 1;
+      for (let p = 0; p < S2_PARTS; p++) {
+        const from = Math.floor((half * p) / S2_PARTS);
+        const to = Math.floor((half * (p + 1)) / S2_PARTS);
+        jobs.push({
+          id: `2:${c}:${p}`,
+          section: 2,
+          cost: (to - from) * 0.075 * heavy,
+          run: async () => {
+            const agg = newAgg();
+            const sim = new MafiaSim(MESSY, rnd, 0);
+            for (let i = from; i < to; i++) add(agg, await oneGame(sim, settings));
+            return { agg: serAgg(agg) };
+          },
+        });
       }
-      if (agg.agent.games) {
-        const a = agg.agent;
-        console.log(`   العميل: سرّب ${a.leaks} مرة، المافيا شافوه بنفس اللحظة ${a.sameMoment}، وبشاشاتهم بالليل ${a.mafiaSaw} مرة، مات ${a.died}، ذبحوه المافيا ${a.killedByMafia}، جرّب يختار نفسه ${agg.rulesTried.agentSelf} مرة وانرفض`);
-      }
-      if (agg.sniper.games) {
-        const s = agg.sniper;
-        console.log(`   القناص: أطلق ${s.shots} مرة بـ ${s.games} جولة، طلّع ${s.killed}، صدها الجندي ${s.shielded}، حسمت اللعبة ${s.wins}، طلقة ثانية انرفضت ${s.secondRejected}`);
-      }
-      if (agg.hangs.length) fail(`تعليق ${agg.hangs.length}:\n  ` + agg.hangs.slice(0, 5).join("\n  "));
-      if (agg.winners.none) fail(`${agg.winners.none} جولة بدون فائز`);
-      if (agg.violations.length) fail(`${agg.violations.length} مخالفة:\n  ` + [...new Set(agg.violations)].slice(0, 10).join("\n  "));
-      const biased = Math.abs(z.maxZ) > 4 && z.pChance < 0.001;
-      if (biased) fail(`انحياز بالتوزيع: ${z.worst} (z=${z.maxZ}، احتمال الصدفة ${z.pChance.toPrecision(2)})`);
-      if (!agg.hangs.length && !agg.winners.none && !agg.violations.length && !biased) ok(`${label(settings)} سليم`);
-    }
+      jobs.push({
+        id: `2:${c}:same`,
+        section: 2,
+        cost: (GAMES - half) * 0.075 * heavy,
+        run: async () => {
+          const agg = newAgg();
+          const sim = new MafiaSim(MESSY, rnd, 0);
+          await sameRoomGames(sim, settings, GAMES - half, agg);
+          return { agg: serAgg(agg) };
+        },
+      });
+    });
   }
-
-  if (section(3)) {
-    // ---------------------------------------------------------------
-    // 3) الساحر: سيناريوهات موجّهة
-    // ---------------------------------------------------------------
-    console.log("\n# 3) الساحر: سيناريوهات موجّهة");
-    await magicianScenarios();
-  }
-
+  if (section(3)) jobs.push({ id: "3", section: 3, cost: 3, run: () => magicianScenarios() });
   if (section(4)) {
-    // ---------------------------------------------------------------
-    // 4) انتقال قرار المافيا وإعادة الإرسال
-    // ---------------------------------------------------------------
-    console.log("\n# 4) انتقال قرار المافيا، وإعادة إرسال الاختيار");
-    await handoverScenarios();
-    await resendGames();
+    jobs.push({ id: "4:handover", section: 4, cost: 60, run: () => handoverScenarios() });
+    resendConfigs().forEach((settings, c) => jobs.push({ id: `4:resend:${c}`, section: 4, cost: 30, run: () => resendOne(settings) }));
   }
-
-  if (section(5)) {
-    // ---------------------------------------------------------------
-    // 5) العدالة
-    // ---------------------------------------------------------------
-    console.log(`\n# 5) العدالة (${FAIR} توزيعة لكل إعداد، بدوال اللعبة نفسها)`);
-    const deck = deckFairness(FAIR);
-    const biased = deck.filter((r) => r.biased);
-    console.log(`buildRoleDeck: ${deck.length} إعداد، أعلى |z| ${Math.max(...deck.map((r) => r.maxAbsZ))}`);
-    // بعشرات الآلاف من القيم، واحدة فوق 4 بالصدفة ممكنة؛ انحياز حقيقي يطلع فوق 5 ويتكرر
-    if (deck.some((r) => r.maxAbsZ > 5)) fail("انحياز في توزيع الأدوار: " + deck.filter((r) => r.maxAbsZ > 5).map((r) => `${r.players}p ${r.mafia}m ${r.optional}`).join(", "));
-    else ok(`توزيع الأدوار عادل${biased.length ? ` (${biased.length} قيمة بين 4 و5 — ضمن الصدفة)` : ""}`);
-    for (const [players, mafiaCount] of [[7, 2], [11, 3], [16, 4]] as const) {
-      const r = leaderFairness(FAIR, { maxPlayers: players, mafiaCount, optionalRoles: [] }, () => randomUUID());
-      const line = `قائد الليلة 1 (${players}p ${mafiaCount}m): أقل مقعد ${(r.night1LowestSeatShare * 100).toFixed(1)}% (العادل ${(100 / mafiaCount).toFixed(1)}%) | المنشئ يقود لما يكون مافيا ${(r.hostLeadsWhenMafiaShare * 100).toFixed(1)}% | حسب المقعد ${fmtSeats(r.night1BySeat)} | max|z| ${r.maxAbsZ}`;
-      if (r.biased) fail(line);
-      else ok(line);
-    }
-  }
-
-  if (section(6)) {
-    // ---------------------------------------------------------------
-    // 6) كتابات متأخرة (موعد النهاية لحظة الكتابة — 0019)
-    // ---------------------------------------------------------------
-    console.log("\n# 6) كتابات الغرفة تتأخر 10–20 ثانية بالطريق");
-    await lateWriteGames();
-  }
-
+  if (section(5)) jobs.push({ id: "5", section: 5, cost: 5, run: async () => fairnessSection() });
+  if (section(6)) jobs.push({ id: "6", section: 6, cost: 50, run: () => lateWriteGames() });
   if (section(7)) {
-    // ---------------------------------------------------------------
-    // 7) الفئات الجديدة: سيناريوهات موجّهة
-    // ---------------------------------------------------------------
-    console.log("\n# 7) الفئات الجديدة: سيناريوهات موجّهة");
-    await agentScenarios();
-    await sniperScenarios();
-    await jokerScenarios();
+    jobs.push({
+      id: "7",
+      section: 7,
+      cost: 5,
+      run: async () => {
+        await agentScenarios();
+        await sniperScenarios();
+        await jokerScenarios();
+      },
+    });
   }
+  return jobs;
+}
 
-  console.log(`\n${failed ? "فيه فشل — راجع الأسطر FAIL فوق" : "كل الفحوص نجحت"} (${((performance.now() - t0) / 1000).toFixed(0)} ثانية)`);
+/** يشغّل شغلة وحدة ويجمع كل اللي تطبعه (log و warn و error بالترتيب) وهل فشل فيها فحص */
+async function runJob(jobs: Job[], id: string): Promise<JobResult> {
+  const index = jobs.findIndex((j) => j.id === id);
+  const job = jobs[index];
+  const lines: string[] = [];
+  const saved = { log: console.log, warn: console.warn, error: console.error, failed };
+  const push = (...a: unknown[]) => {
+    lines.push(format(...a));
+  };
+  console.log = push;
+  console.warn = push;
+  console.error = push;
+  failed = false;
+  seedJob(index);
+  const t = performance.now();
+  let out: JobOut | undefined;
+  let error: string | undefined;
+  try {
+    if (!job) throw new Error(`شغلة مو معروفة: ${id}`);
+    out = (await job.run()) ?? undefined;
+  } catch (e) {
+    error = e instanceof Error ? (e.stack ?? e.message) : String(e);
+  }
+  const res: JobResult = { id, lines, failed: failed || Boolean(error), ms: performance.now() - t, out, error };
+  console.log = saved.log;
+  console.warn = saved.warn;
+  console.error = saved.error;
+  failed = saved.failed;
+  return res;
+}
+
+const SECTION_TITLE: Record<number, string> = {
+  1: "\n# 1) كل التركيبات (جولة لكل تركيبة)",
+  2: `\n# 2) جولات عشوائية بسلوك مشاغب (${GAMES} لكل إعداد)`,
+  3: "\n# 3) الساحر: سيناريوهات موجّهة",
+  4: "\n# 4) انتقال قرار المافيا، وإعادة إرسال الاختيار",
+  5: `\n# 5) العدالة (${FAIR} توزيعة لكل إعداد، بدوال اللعبة نفسها)`,
+  6: "\n# 6) كتابات الغرفة تتأخر 10–20 ثانية بالطريق",
+  7: "\n# 7) الفئات الجديدة: سيناريوهات موجّهة",
+};
+
+/** يطبع قسم كامل (بعد ما تخلص كل شغلاته): أسطر الشغلات بترتيبها، وللقسمين 1 و2 الجمع والفحوص */
+function printSection(n: number, jobs: Job[], results: Map<string, JobResult>) {
+  console.log(SECTION_TITLE[n]);
+  const rs = jobs.filter((j) => j.section === n).map((j) => results.get(j.id)!);
+  for (const r of rs) {
+    for (const l of r.lines) console.log(l);
+    if (r.failed) failed = true;
+    if (r.error) fail(`الشغلة ${r.id} طاحت: ${r.error}`);
+  }
+  if (n === 1) reportSweep(rs);
+  if (n === 2) reportMessy(rs);
+}
+
+/** القسم 1: الجمع والفحوص (نفس الأسطر اللي كانت) */
+function reportSweep(rs: JobResult[]) {
+  const sweep = newAgg();
+  let configs = 0;
+  for (const r of rs) {
+    if (r.out?.agg) mergeAgg(sweep, deserAgg(r.out.agg));
+    configs += r.out?.configs ?? 0;
+  }
+  console.log(`تركيبات: ${configs} | فائز: ${JSON.stringify(sweep.winners)} | معدل الليالي ${(sweep.nights / sweep.games).toFixed(1)} | معدل عمليات القاعدة للجولة ${Math.round(sweep.dbOps / sweep.games)}`);
+  if (sweep.agent.games) console.log(`العميل بـ ${sweep.agent.games} جولة: سرّب ${sweep.agent.leaks} مرة، المافيا شافوه بنفس اللحظة ${sweep.agent.sameMoment}`);
+  console.log(`محاولات مخالفة انرسلت للسيرفر وانرفضت: العميل يختار نفسه ${sweep.rulesTried.agentSelf} مرة، الساحر ياخذ عميل أو قناص أو جوكر ميت ${sweep.rulesTried.magicianNew} مرة`);
+  if (sweep.sniper.games) console.log(`القناص بـ ${sweep.sniper.games} جولة: أطلق ${sweep.sniper.shots}، طلّع ${sweep.sniper.killed}، صدها الجندي ${sweep.sniper.shielded}، حسمت ${sweep.sniper.wins}`);
+  if (sweep.hangs.length) fail(`تعليق في ${sweep.hangs.length} تركيبة:\n  ` + sweep.hangs.slice(0, 10).join("\n  "));
+  else ok("ما فيه تعليق في أي تركيبة");
+  if (sweep.winners.none) fail(`${sweep.winners.none} جولة ما انتهت بفائز`);
+  else ok("كل الجولات انتهت بفائز");
+  if (sweep.violations.length) fail(`${sweep.violations.length} مخالفة:\n  ` + [...new Set(sweep.violations)].slice(0, 15).join("\n  "));
+  else ok("ما فيه دور انكشف لغير صاحبه، والحالات متطابقة");
+}
+
+/** القسم 2: لكل إعداد يجمع شغلاته (النص بغرف جديدة + نص نفس الغرفة) ويطبع ويفحص مثل قبل */
+function reportMessy(rs: JobResult[]) {
+  messyConfigs().forEach((settings, c) => {
+    const agg = newAgg();
+    for (const r of rs) if (r.id.startsWith(`2:${c}:`) && r.out?.agg) mergeAgg(agg, deserAgg(r.out.agg));
+    const z = zMax(agg, settings);
+    const leaderSeats = [...agg.leaderSeats.entries()].sort((a, b) => a[0] - b[0]).map(([seat, n]) => `${seat}:${n}`).join(" ");
+    console.log(`${label(settings)}: ${agg.games} جولة | فائز ${JSON.stringify(agg.winners)} | ليالي ${(agg.nights / agg.games).toFixed(1)} | توزيع max|z|=${z.maxZ} (${z.worst}، احتمال الصدفة ${z.pChance.toPrecision(2)}) | قائد الليلة 1 حسب المقعد: ${leaderSeats} | القرار انتقل لعضو ثاني ${agg.leadMoves} مرة`);
+    if (agg.magician.games) {
+      const m = agg.magician;
+      console.log(`   الساحر: عُرض عليه ${m.offered}/${m.games}، اختار ${JSON.stringify(m.picked)}، عدّى ${m.declined}، لعب بفئته بنفس الليلة ${m.actedSameNight}، مات بنفس الليلة ${m.diedSameNight}، مهمته ما وصلته ${m.missed}، إعلان الصباح ${m.announced}`);
+    }
+    if (agg.agent.games) {
+      const a = agg.agent;
+      console.log(`   العميل: سرّب ${a.leaks} مرة، المافيا شافوه بنفس اللحظة ${a.sameMoment}، وبشاشاتهم بالليل ${a.mafiaSaw} مرة، مات ${a.died}، ذبحوه المافيا ${a.killedByMafia}، جرّب يختار نفسه ${agg.rulesTried.agentSelf} مرة وانرفض`);
+    }
+    if (agg.sniper.games) {
+      const sn = agg.sniper;
+      console.log(`   القناص: أطلق ${sn.shots} مرة بـ ${sn.games} جولة، طلّع ${sn.killed}، صدها الجندي ${sn.shielded}، حسمت اللعبة ${sn.wins}، طلقة ثانية انرفضت ${sn.secondRejected}`);
+    }
+    if (agg.hangs.length) fail(`تعليق ${agg.hangs.length}:\n  ` + agg.hangs.slice(0, 5).join("\n  "));
+    if (agg.winners.none) fail(`${agg.winners.none} جولة بدون فائز`);
+    if (agg.violations.length) fail(`${agg.violations.length} مخالفة:\n  ` + [...new Set(agg.violations)].slice(0, 10).join("\n  "));
+    const biased = Math.abs(z.maxZ) > 4 && z.pChance < 0.001;
+    if (biased) fail(`انحياز بالتوزيع: ${z.worst} (z=${z.maxZ}، احتمال الصدفة ${z.pChance.toPrecision(2)})`);
+    if (!agg.hangs.length && !agg.winners.none && !agg.violations.length && !biased) ok(`${label(settings)} سليم`);
+  });
+}
+
+/** القسم 5: العدالة (نفس الأسطر اللي كانت) */
+function fairnessSection() {
+  const deck = deckFairness(FAIR);
+  const biased = deck.filter((r) => r.biased);
+  console.log(`buildRoleDeck: ${deck.length} إعداد، أعلى |z| ${Math.max(...deck.map((r) => r.maxAbsZ))}`);
+  // بعشرات الآلاف من القيم، واحدة فوق 4 بالصدفة ممكنة؛ انحياز حقيقي يطلع فوق 5 ويتكرر
+  if (deck.some((r) => r.maxAbsZ > 5)) fail("انحياز في توزيع الأدوار: " + deck.filter((r) => r.maxAbsZ > 5).map((r) => `${r.players}p ${r.mafia}m ${r.optional}`).join(", "));
+  else ok(`توزيع الأدوار عادل${biased.length ? ` (${biased.length} قيمة بين 4 و5 — ضمن الصدفة)` : ""}`);
+  for (const [players, mafiaCount] of [[7, 2], [11, 3], [16, 4]] as const) {
+    const r = leaderFairness(FAIR, { maxPlayers: players, mafiaCount, optionalRoles: [] }, () => randomUUID());
+    const line = `قائد الليلة 1 (${players}p ${mafiaCount}m): أقل مقعد ${(r.night1LowestSeatShare * 100).toFixed(1)}% (العادل ${(100 / mafiaCount).toFixed(1)}%) | المنشئ يقود لما يكون مافيا ${(r.hostLeadsWhenMafiaShare * 100).toFixed(1)}% | حسب المقعد ${fmtSeats(r.night1BySeat)} | max|z| ${r.maxAbsZ}`;
+    if (r.biased) fail(line);
+    else ok(line);
+  }
+}
+
+/** العملية الفرعية: تقول "جاهزة"، وكل ما توصلها شغلة تشغّلها وترجع نتيجتها، لين توصلها "اطلعي" */
+function workerMain() {
+  installClock();
+  const jobs = buildJobs();
+  let chain = Promise.resolve();
+  process.on("message", (msg) => {
+    const m = msg as { type: "job"; id: string } | { type: "exit" };
+    chain = chain.then(async () => {
+      if (m.type === "exit") process.exit(0);
+      const result = await runJob(jobs, m.id);
+      process.send!({ type: "done", result });
+    });
+  });
+  process.send!({ type: "ready" });
+}
+
+/** التوازي: n عمليات منفصلة، كل وحدة تاخذ الشغلة الجاية (الأطول أول) لين تخلص الشغلات */
+async function runParallel(jobs: Job[], n: number, onDone: (r: JobResult) => void) {
+  const queue = [...jobs].sort((a, b) => b.cost - a.cost);
+  const self = fileURLToPath(import.meta.url);
+  const workerArgs = [...args.filter((a) => a !== "--serial"), "--worker"];
+  await Promise.all(
+    Array.from(
+      { length: Math.min(n, queue.length) },
+      () =>
+        new Promise<void>((resolve) => {
+          const child = fork(self, workerArgs, { stdio: ["ignore", "inherit", "inherit", "ipc"] });
+          let current: Job | null = null;
+          const next = () => {
+            current = queue.shift() ?? null;
+            child.send(current ? { type: "job", id: current.id } : { type: "exit" });
+          };
+          child.on("message", (msg) => {
+            const m = msg as { type: "ready" } | { type: "done"; result: JobResult };
+            if (m.type === "done") onDone(m.result);
+            next();
+          });
+          child.on("exit", (code) => {
+            // العملية طاحت وسط شغلة: الشغلة فاشلة (والباقي تاخذه العمليات الثانية)
+            if (current) onDone({ id: current.id, lines: [], failed: true, ms: 0, error: `العملية ${child.pid} طلعت (${code}) وسط الشغلة` });
+            current = null;
+            resolve();
+          });
+        })
+    )
+  );
+}
+
+async function main() {
+  if (WORKER) return workerMain();
+  installClock();
+  const t0 = performance.now();
+  const jobs = buildJobs();
+  const n = Math.min(WORKERS, Math.max(1, jobs.length));
+  console.log(`محاكي المافيا — ${QUICK ? "سريع" : "كامل"}${SEED ? ` (بذرة ${SEED})` : ""} — ${n > 1 ? `${n} عمليات متوازية` : "عملية وحدة"}`);
+
+  // كل قسم ينطبع أول ما تخلص شغلاته وكل اللي قبله انطبع
+  const results = new Map<string, JobResult>();
+  const sections = [...new Set(jobs.map((j) => j.section))].sort((a, b) => a - b);
+  let printed = 0;
+  const onDone = (r: JobResult) => {
+    results.set(r.id, r);
+    while (printed < sections.length && jobs.filter((j) => j.section === sections[printed]).every((j) => results.has(j.id))) {
+      printSection(sections[printed], jobs, results);
+      printed++;
+    }
+  };
+  if (n > 1) await runParallel(jobs, n, onDone);
+  else for (const j of jobs) onDone(await runJob(jobs, j.id));
+  // شغلات ما رجعت (كل العمليات طاحت): فشل، والأقسام الباقية تنطبع باللي وصل
+  for (const j of jobs) if (!results.has(j.id)) onDone({ id: j.id, lines: [], failed: true, ms: 0, error: "ما اشتغلت (العمليات طلعت قبلها)" });
+
+  const wall = (performance.now() - t0) / 1000;
+  const work = [...results.values()].reduce((x, r) => x + r.ms, 0) / 1000;
+  const longest = [...results.values()].sort((a, b) => b.ms - a.ms).slice(0, 3).map((r) => `${r.id} ${(r.ms / 1000).toFixed(0)}ث`).join("، ");
+  console.log(`\nالوقت: ${wall.toFixed(0)} ثانية — ${n > 1 ? `${n} عمليات متوازية` : "عملية وحدة"} | مجموع وقت الشغلات ${work.toFixed(0)} ثانية | ${jobs.length} شغلة، أطولها: ${longest}`);
+  console.log(`\n${failed ? "فيه فشل — راجع الأسطر FAIL فوق" : "كل الفحوص نجحت"} (${wall.toFixed(0)} ثانية)`);
   process.exit(failed ? 1 : 0);
 }
 
@@ -1478,15 +1709,16 @@ async function handoverScenarios() {
  * جولة جديدة) ينرسل مرتين — نصها بنفس اللحظة (السيرفر بطيء والأول للحين يكتب)، ونصها بعد ما رد الأول
  * (المرحلة ممكن تغيّرت). لازم الإعادة ترجع نفس الرد، وما يتغير شي: الصوت ينحسب مرة، والغرفة ما تتخطى مرحلة.
  */
-async function resendGames() {
+const resendConfigs = (): MafiaSettings[] => [
+  { maxPlayers: 11, mafiaCount: 3, optionalRoles: ["magician", "journalist", "soldier", "suicide", "silencer", "sheikh"], mode: "fast" },
+  { maxPlayers: 11, mafiaCount: 3, optionalRoles: ["magician", "journalist", "soldier", "suicide", "silencer", "sheikh"], mode: "hype" },
+  allRoles("fast"),
+  allRoles("hype"),
+];
+/** إعداد واحد من جولات إعادة الإرسال (كل إعداد شغلة لحاله) */
+async function resendOne(settings: MafiaSettings) {
   const n = QUICK ? 60 : 300;
-  const configs: MafiaSettings[] = [
-    { maxPlayers: 11, mafiaCount: 3, optionalRoles: ["magician", "journalist", "soldier", "suicide", "silencer", "sheikh"], mode: "fast" },
-    { maxPlayers: 11, mafiaCount: 3, optionalRoles: ["magician", "journalist", "soldier", "suicide", "silencer", "sheikh"], mode: "hype" },
-    allRoles("fast"),
-    allRoles("hype"),
-  ];
-  for (const settings of configs) {
+  {
     const agg = newAgg();
     const resends = { together: 0, later: 0, hostTogether: 0, hostLater: 0, voteTogether: 0, voteLater: 0, sheikhTogether: 0, sheikhLater: 0, sheikhStale: 0 };
     const sim = new MafiaSim({ ...CALM, resend: 1, hostKill: 0.2 }, rnd, 0, 4);
