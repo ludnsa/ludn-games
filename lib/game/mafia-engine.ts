@@ -131,9 +131,11 @@ export function mafiaCanPassStep(step: MafiaNightStep): boolean {
  * الساحر بعد ما اختار فئة (ينعلن الصبح)، والصحفي بعد ما كشف لاعب، والمنتقم بعد ما انفجر.
  * لو مات بدون ما ينكشف (الساحر أو الصحفي قبل ما يستخدمون قدرتهم، المنتقم بدون انفجار)
  * دوره يظل، عشان محد يعرف.
+ * العميل الميت (بأي طريقة): خطوته ما تطلع أبداً، ولا إعلانه — قرار معلن (موته ينعرف).
  */
 export function activeNightSteps(s: MafiaSettings, players: EnginePlayer[], night: number): MafiaNightStep[] {
   return mafiaStepsTonight(s, night).filter((step) => {
+    if (step === "agent") return players.some((p) => p.role === "agent" && p.alive);
     if (!MAFIA_STEP_RULES[step].spendable) return true;
     const holders = players.filter((p) => p.originalRole === step);
     return holders.length === 0 || holders.some((p) => !p.abilityUsed);
@@ -345,10 +347,10 @@ export function detectiveVerdict(role: MafiaRole): MafiaVerdict {
   return "clear";
 }
 
-/** إعلان الصباح بعد كل ليلة فردية لو العميل من فئات اللعبة — بدون اسم ولا فئة */
+/** إعلان الصباح لما العميل سرّب فعلاً بالليلة — بدون اسم ولا فئة */
 export const AGENT_ANNOUNCEMENT = "العميل سرّب معلومة للمافيا";
 
-/** ليلة يسرّب فيها العميل (فردية، والعميل من فئات اللعبة): صباحها فيه إعلان العميل */
+/** ليلة فيها خطوة العميل (فردية، والعميل من فئات اللعبة) — الإعلان يطلع بس لو سرّب فعلاً (resolveNight) */
 export function isAgentNight(s: MafiaSettings, night: number): boolean {
   return (s.optionalRoles as readonly string[]).includes("agent") && mafiaStepRunsTonight("agent", night);
 }
@@ -356,6 +358,17 @@ export function isAgentNight(s: MafiaSettings, night: number): boolean {
 /** رسالة التسريب اللي توصل كل المافيا — بدون اسم العميل */
 export function agentLeakText(targetName: string, role: MafiaRole): string {
   return `🕵️ العميل سرّب لكم: ${targetName} = ${MAFIA_ROLES[role].label}`;
+}
+
+/**
+ * المافيا ذبحوا العميل: تنضاف بعد نص الذبح. هذي المعلومة الوحيدة اللي توصل الكل عن فئة الضحية، ومن نص
+ * إعلان الصباح نفسه بس (ما فيه حقل فئة). باقي طرق الموت (التصويت، المنتقم، القناص، المنشئ) ما تنكتب فيها
+ */
+export const AGENT_KILLED_TEXT = "تم اغتيال العميل";
+
+/** سطر الذبح بالصباح — ولو الضحية العميل: بعده "تم اغتيال العميل" */
+export function killAnnouncementText(name: string, agent = false): string {
+  return `حماية فاشلة… المافيا ذبحوا ${name}${agent ? ` — ${AGENT_KILLED_TEXT}` : ""}`;
 }
 
 /** الفئة اللي يكشفها الصحفي للكل — الجوكر يطلع "مواطن" */
@@ -473,10 +486,10 @@ export function mafiaKillOutcome(players: EnginePlayer[], actions: EngineAction[
 }
 
 /**
- * opts.agentNight: ليلة فردية والعميل من فئات اللعبة — صباحها فيه "العميل سرّب معلومة للمافيا" دايماً،
- * حتى لو العميل ميت أو ما وصلته شاشته (مثل "تحقيق فاشل"): لو اختفى الإعلان، انعرف إن العميل مات
+ * opts.agentLeaked: العميل سرّب فعلاً هالليلة (صف التسريب انحفظ) — صباحها فيه "العميل سرّب معلومة للمافيا".
+ * سرّب وبعدين ذبحوه المافيا بنفس الليلة: الإعلان يطلع (سرّب قبل يموت). ميت أو ما سرّب: ما يطلع
  */
-export function resolveNight(players: EnginePlayer[], actions: EngineAction[], opts: { agentNight?: boolean } = {}): NightResolution {
+export function resolveNight(players: EnginePlayer[], actions: EngineAction[], opts: { agentLeaked?: boolean } = {}): NightResolution {
   const byId = new Map(players.map((p) => [p.id, p]));
   const outcome = mafiaKillOutcome(players, actions);
   // ضحية الذبح تكمل دورها تلك الليلة عادي (المحقق يحقق، الصحفي يكشف، المنتقم يختار)
@@ -527,7 +540,7 @@ export function resolveNight(players: EnginePlayer[], actions: EngineAction[], o
     out.announcements.push({
       kind: "kill",
       emoji: "🗡️",
-      text: `حماية فاشلة… المافيا ذبحوا ${victim.name}`,
+      text: killAnnouncementText(victim.name, victim.role === "agent"),
       targetId: victim.id,
     });
 
@@ -550,8 +563,8 @@ export function resolveNight(players: EnginePlayer[], actions: EngineAction[], o
     }
   }
 
-  // العميل سرّب للمافيا (الفئة نفسها وصلتهم بالليل) — للكل بس إنه سرّب
-  if (opts.agentNight) out.announcements.push({ kind: "agent_leak", emoji: "🕵️", text: AGENT_ANNOUNCEMENT });
+  // العميل سرّب للمافيا (الفئة نفسها وصلتهم بالليل) — للكل بس إنه سرّب، وبس بالليلة اللي سرّب فيها فعلاً
+  if (opts.agentLeaked) out.announcements.push({ kind: "agent_leak", emoji: "🕵️", text: AGENT_ANNOUNCEMENT });
 
   // المحقق — النتيجة الخاصة وصلته فوراً، هنا بس الإعلان العام.
   // المحقق الحي دايماً يحقق (لو ما اختار، النظام يختار عنه)، فـ"ما فيه تحقيق" معناها إنه ميت.

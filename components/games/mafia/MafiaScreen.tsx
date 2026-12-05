@@ -392,6 +392,7 @@ function DevRolesPanel({ ctx }: { ctx: MafiaGameCtx }) {
 /** وضع التجربة: كل مؤثر بأسماء ونصوص تجربة (نفس شكل نصوص اللعبة) */
 const DEV_CUES: { label: string; sound: MafiaSound | null; fx?: MafiaFxKind; data?: MafiaFxData; silent?: boolean }[] = [
   { label: "اغتيال", sound: "horror", fx: "kill", data: { name: "فهد", text: "حماية فاشلة… المافيا ذبحوا فهد" } },
+  { label: "اغتيال العميل", sound: "horror", fx: "kill", data: { name: "فهد", text: "حماية فاشلة… المافيا ذبحوا فهد — تم اغتيال العميل", agentKilled: true } },
   { label: "الضحية", sound: "horror", fx: "victim", data: { name: "فهد", title: "أنت مقتول!", sub: "لا تتكلم" } },
   { label: "حماية", sound: "heal", fx: "saved", data: { name: "عبدالله", text: "حماية صحيحة! محاولة الذبح كانت على عبدالله" } },
   { label: "انحميت", sound: "heal", fx: "escaped", data: { name: "عبدالله" } },

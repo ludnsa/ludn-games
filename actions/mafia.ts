@@ -24,7 +24,6 @@ import {
   detectiveVerdict,
   fastNightStep,
   groupVoters,
-  isAgentNight,
   isFastMafia,
   JOKER_ANNOUNCEMENT,
   isSecretVote,
@@ -1877,7 +1876,9 @@ async function runTransition(admin: Admin, room: MafiaRoom): Promise<void> {
         return;
       }
 
-      const resolution = resolveNight(engine, actions, { agentNight: isAgentNight(room.settings, room.night_number) });
+      // إعلان العميل: بس لو سرّب فعلاً هالليلة (التسريب ينحفظ لحظة اختياره، قبل دور المافيا). ميت: ما له خطوة ولا تسريب
+      const agentLeaked = ((acts as ActionRow[]) ?? []).some((a) => a.step.startsWith("leak:"));
+      const resolution = resolveNight(engine, actions, { agentLeaked });
 
       const won = await guardedRoomUpdate(admin, room, {
         phase: "morning",

@@ -13,6 +13,7 @@ import {
   isSecretVote,
   journalistAnnouncementText,
   journalistLabel,
+  killAnnouncementText,
   mafiaStepsTonight,
   savedAnnouncementText,
   silenceAnnouncementText,
@@ -163,7 +164,11 @@ export function mafiaMorningCues(announcements: MafiaAnnouncement[], who: Mornin
         const name = who.nameOf(a.targetId);
         if (a.targetId && a.targetId === who.id) {
           cues.push({ at, sound, fx: "victim", data: { name, ...DEATH_ME } });
-        } else cues.push({ at, sound, fx: kind, data: { name, text } });
+        } else {
+          // الضحية العميل: من نص الإعلان نفسه بس (نفس النص اللي يطلع بالسطر)
+          const agentKilled = Boolean(name) && text === killAnnouncementText(name, true);
+          cues.push({ at, sound, fx: kind, data: { name, text, ...(agentKilled ? { agentKilled } : {}) } });
+        }
         return;
       }
       case "saved": {

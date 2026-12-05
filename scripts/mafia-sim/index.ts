@@ -26,18 +26,20 @@
  *     من لحظة ما تنكتب (0019)، والأصوات قبل نهاية الوقت الكامل بثانية تنقبل. ونفس الجولات على قاعدة بدون 0019:
  *     لازم القسم يكشف المشكلة (مراحل توصل ناقصة وأصوات تنرفض) — وإلا الفحص ما يفحص شي.
  *  7) الفئات الجديدة: سيناريوهات موجّهة للعميل (التسريب بالليالي الفردية يوصل المافيا بنفس اللحظة وبس،
- *     يموت بعد ما يسرّب، المحقق والصحفي، ما وصلته الشاشة، النظام يختار عنه، والمدينة تفوز وهو حي)،
+ *     يموت بعد ما يسرّب، المحقق والصحفي، ما وصلته الشاشة، النظام يختار عنه، والمدينة تفوز وهو حي،
+ *     وبعد موته بأي طريقة ما فيه خطوته ولا إعلانه)،
  *     وللقناص (الطلقة تحسم الفوز على طول بالطرفين، الطبيب حي يمنع التعادل، الجندي يصدها، المنتقم ما ينفجر،
  *     المسكت ما يمنعه، الطبيب ما ينقذ، والطلقات المرفوضة: مو قناص، نفسه، ميت، طلقة ثانية، برا النقاش)،
  *     وللجوكر (يطلع بالتصويت ويفوز على طول — على القاعدة بعد 0024 وقبلها، التعادل محد يطلع، يموت بالليل
  *     أو بالقنص أو بانفجار المنتقم ويخسر، الصحفي والمحقق والعميل، وينحسب من غير المافيا بالفوز).
  */
 import { MAFIA_CONFIG, MAFIA_OPTIONAL_ROLES } from "@/constants/mafia";
-import { agentLeakText, mafiaLeaderId, mafiaMaxMafia, validateMafiaSettings } from "@/lib/game/mafia-engine";
+import { AGENT_KILLED_TEXT, agentLeakText, killAnnouncementText, mafiaLeaderId, mafiaMaxMafia, validateMafiaSettings } from "@/lib/game/mafia-engine";
 import type { MafiaOptionalRole, MafiaRole, MafiaSettings } from "@/types";
 import * as mafia from "@/actions/mafia";
 import { CALM, MESSY, MafiaSim, ROLE_LABELS, clock, installClock, randomUUID, seededRandom, type GameResult, type Scenario, type Truth } from "./sim";
 import { deckFairness, fmtSeats, leaderFairness } from "./fairness";
+import { asUser } from "./fakes/supabase-server";
 import { fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { format } from "node:util";
@@ -1020,6 +1022,7 @@ async function agentScenarios() {
           const odd = Array.from({ length: r.nights }, (_, i) => i + 1).filter((n) => n % 2 === 1);
           if (JSON.stringify(r.agent!.leakNights) !== JSON.stringify(odd)) return `سرّب بالليالي [${r.agent!.leakNights}] والمتوقع [${odd}]`;
           if (r.agent!.sameMoment !== odd.length) return `المافيا شافوه بنفس اللحظة ${r.agent!.sameMoment} من ${odd.length}`;
+          if (mode === "hype" && JSON.stringify(r.agent!.stepNights) !== JSON.stringify(odd)) return `خطوته طلعت بالليالي [${r.agent!.stepNights}] والمتوقع [${odd}]`;
           if (!morningOf(r, 1)?.kinds.includes("agent_leak")) return "ما طلع إعلان العميل بصباح الليلة 1";
           if (morningOf(r, 2)?.kinds.includes("agent_leak")) return "طلع إعلان العميل بصباح ليلة زوجية";
           return null;
@@ -1028,7 +1031,8 @@ async function agentScenarios() {
       report(name, problem, `ليالي=${r.nights} سرّب بالليالي [${r.agent?.leakNights}] شافوه بنفس اللحظة=${r.agent?.sameMoment} وبشاشاتهم=${r.agent?.mafiaSaw} فائز=${r.winner}`);
     }
 
-    // 2) المافيا يذبحون العميل بالغلط (بعد ما سرّب): التسريب يوصل، والإعلان يظل بالليالي الفردية بعدها
+    // 2) المافيا يذبحون العميل بالغلط (بعد ما سرّب): التسريب يوصل، وإعلانه يطلع ذاك الصبح (سرّب قبل يموت)،
+    //    وسطر الذبح بعده "تم اغتيال العميل"، وبالليلة الفردية اللي بعدها ما فيه خطوته ولا إعلانه
     {
       const name = `${mode}: المافيا يذبحون العميل بالغلط بعد ما سرّب`;
       const { r, problem } = await scenarioGame(
@@ -1049,13 +1053,23 @@ async function agentScenarios() {
           if (!m1?.kinds.some((k, i) => k === "kill" && m1.targets[i] === agentId)) return "العميل ما انذبح بالليلة 1";
           if (JSON.stringify(r.agent!.leakNights) !== "[1]") return `التسريبات بالليالي [${r.agent!.leakNights}] (المتوقع [1])`;
           if (r.agent!.sameMoment !== 1) return "المافيا ما شافوا التسريب بنفس اللحظة";
-          if (!m1.kinds.includes("agent_leak")) return "ما طلع إعلان العميل بصباح ليلة موته";
+          if (!m1.kinds.includes("agent_leak")) return "ما طلع إعلان العميل بصباح ليلة موته (سرّب قبل يموت)";
+          const agentName = players.find((p) => p.id === agentId)!.name;
+          const killText = m1.texts[m1.kinds.findIndex((k, i) => k === "kill" && m1.targets[i] === agentId)];
+          if (killText !== killAnnouncementText(agentName, true) || !killText.endsWith(AGENT_KILLED_TEXT)) return `سطر الذبح: ${killText}`;
           const m3 = morningOf(r, 3);
-          if (m3 && !m3.kinds.includes("agent_leak")) return "إعلان العميل اختفى بعد موته (يكشف إنه مات)";
+          if (!m3) return "اللعبة خلصت قبل صباح الليلة 3 (ما ينفحص اللي بعد موته)";
+          if (m3.kinds.includes("agent_leak")) return "إعلان العميل طلع بعد موته";
+          if (r.agent!.stepNights.includes(3)) return "خطوة العميل طلعت بالليلة 3 وهو ميت";
           return null;
         }
       );
-      report(name, problem, `ذبحوه=${r.agent?.killedByMafia} سرّب بالليالي [${r.agent?.leakNights}] ليالي=${r.nights} فائز=${r.winner}`);
+      const m1 = morningOf(r, 1);
+      report(
+        name,
+        problem,
+        `ذبحوه=${r.agent?.killedByMafia} سرّب بالليالي [${r.agent?.leakNights}] خطوته بالليالي [${r.agent?.stepNights}] صباح 1: [${m1?.kinds.join("، ")}] سطر الذبح: ${m1?.texts.find((t) => t.includes(AGENT_KILLED_TEXT))} | صباح 3: [${morningOf(r, 3)?.kinds.join("، ")}] ليالي=${r.nights} فائز=${r.winner}`
+      );
     }
 
     // 3) المحقق يحقق مع العميل: "عميل!" له بس، والصبح "تحقيق فاشل"
@@ -1111,7 +1125,7 @@ async function agentScenarios() {
       report(name, problem, `${morningOf(r, 1)?.texts.find((t) => t.startsWith("الصحفي كشف"))}`);
     }
 
-    // 5) جوال العميل ما توصله الشاشة: ما يتسرّب شي، والإعلان يطلع (ما يكشف إن شي صار)
+    // 5) جوال العميل ما توصله الشاشة: ما يتسرّب شي، والإعلان ما يطلع (يطلع بس لو سرّب فعلاً)
     {
       const name = `${mode}: جوال العميل ما توصله الشاشة بالليلة 1`;
       const { r, problem } = await scenarioGame(
@@ -1126,11 +1140,11 @@ async function agentScenarios() {
           const missed = sim.db.rows("mafia_actions").some((a) => a.room_code === code && a.night === 1 && a.step === "missed:agent");
           if (!missed) return "ما انسجّل إن شاشته ما وصلت";
           if (r.agent!.leakNights.includes(1)) return "تسرّب شي وهو ما وصلته الشاشة";
-          if (!morningOf(r, 1)?.kinds.includes("agent_leak")) return "الإعلان ما طلع";
+          if (morningOf(r, 1)?.kinds.includes("agent_leak")) return "الإعلان طلع وهو ما سرّب";
           return null;
         }
       );
-      report(name, problem, `سرّب بالليالي [${r.agent?.leakNights}] ليالي=${r.nights}`);
+      report(name, problem, `سرّب بالليالي [${r.agent?.leakNights}] صباح 1: [${morningOf(r, 1)?.kinds.join("، ")}] ليالي=${r.nights}`);
     }
 
     // 6) العميل ما اختار (الشاشة وصلته): النظام يختار عنه، والتسريب يوصل
@@ -1167,6 +1181,115 @@ async function agentScenarios() {
         }
       );
       report(name, problem, `فائز=${r.winner} ليالي=${r.nights}`);
+    }
+
+    // 8–11) العميل يموت بطريقة غير ذبح المافيا (التصويت، القناص، المنشئ، المنتقم): بالليلة الفردية اللي بعدها
+    //       (الليلة 3) ما فيه خطوته ولا إعلانه، وما تطلع "تم اغتيال العميل" أبداً
+    const afterDeath = (r: GameResult, sim: MafiaSim, code: string, players: Truth[]) => {
+      const agentId = players.find((p) => sim.originalRoles(code)[p.id] === "agent")!.id;
+      if (sim.aliveIds(code).has(agentId)) return "العميل ما مات";
+      const at3 = r.agent!.aliveAtNight[3];
+      if (at3 !== false) return at3 === undefined ? "اللعبة ما وصلت الليلة 3" : "العميل حي بالليلة 3";
+      const m3 = morningOf(r, 3);
+      if (!m3) return "اللعبة خلصت قبل صباح الليلة 3";
+      if (m3.kinds.includes("agent_leak")) return "إعلان العميل طلع بعد موته";
+      if (r.agent!.stepNights.includes(3)) return "خطوة العميل طلعت بالليلة 3 وهو ميت";
+      if (r.agent!.leakNights.some((n) => n > 1)) return `سرّب بعد موته [${r.agent!.leakNights}]`;
+      if (r.mornings.some((m) => m.texts.some((t) => t.includes(AGENT_KILLED_TEXT)))) return `"${AGENT_KILLED_TEXT}" طلعت وهو ما انذبح من المافيا`;
+      return null;
+    };
+    const deathDetail = (r: GameResult) =>
+      `سرّب بالليالي [${r.agent?.leakNights}] خطوته بالليالي [${r.agent?.stepNights}] صباح 1: [${morningOf(r, 1)?.kinds.join("، ")}] صباح 3: [${morningOf(r, 3)?.kinds.join("، ")}] ليالي=${r.nights} فائز=${r.winner}`;
+    const death11: MafiaSettings = { ...base, maxPlayers: 11 };
+    const agentOf = (roles: Record<string, MafiaRole>, alive: Truth[]) => alive.find((x) => roles[x.id] === "agent")?.id;
+
+    // 8) يطلع بالتصويت باليوم الأول
+    {
+      const name = `${mode}: العميل يطلع بالتصويت — بعدها ما فيه خطوته ولا إعلانه`;
+      const { r, problem } = await scenarioGame(
+        death11,
+        {
+          name,
+          allVote: true,
+          pick: ({ step, options, roles, alive, originalRoles }) => (step === "mafia" ? killAvoiding(options, roles, [byRole(originalRoles, "agent", alive)]) : undefined),
+          vote: (p, round, roles, alive) => {
+            const agent = agentOf(roles, alive);
+            return round === 1 && agent && p.id !== agent ? agent : null;
+          },
+        },
+        (r, sim, code, players) =>
+          r.agent!.aliveAtNight[1] === true && r.agent!.aliveAtNight[2] === false ? afterDeath(r, sim, code, players) : "العميل ما طلع بتصويت اليوم الأول"
+      );
+      report(name, problem, deathDetail(r));
+    }
+
+    // 9) القناص يقنصه بأول نقاش
+    {
+      const name = `${mode}: القناص يقنص العميل — بعدها ما فيه خطوته ولا إعلانه`;
+      const { r, problem } = await scenarioGame(
+        { ...death11, optionalRoles: ["agent", "sniper"] },
+        {
+          name,
+          pick: ({ step, options, roles, alive, originalRoles }) =>
+            step === "mafia" ? killAvoiding(options, roles, [byRole(originalRoles, "agent", alive), byRole(roles, "sniper", alive)]) : undefined,
+          snipe: (p, night, roles, alive) => (night === 1 ? agentOf(roles, alive) ?? null : null),
+          vote: () => null,
+        },
+        (r, sim, code, players) =>
+          r.sniper?.killed === 1 && r.agent!.aliveAtNight[2] === false ? afterDeath(r, sim, code, players) : `الطلقة ما طلّعت العميل باليوم الأول (طلّعت ${r.sniper?.killed})`
+      );
+      report(name, problem, deathDetail(r));
+    }
+
+    // 10) المنشئ يذبحه (غشاش) بأول نقاش
+    {
+      const name = `${mode}: المنشئ يذبح العميل (غشاش) — بعدها ما فيه خطوته ولا إعلانه`;
+      let killed = false;
+      const { r, problem } = await scenarioGame(
+        death11,
+        {
+          name,
+          hostRole: "citizen",
+          pick: ({ step, options, roles, alive, originalRoles }) => (step === "mafia" ? killAvoiding(options, roles, [byRole(originalRoles, "agent", alive)]) : undefined),
+          vote: () => null,
+          onPhase: async (phase, h) => {
+            if (phase !== "discussion" || h.night !== 1 || killed) return;
+            killed = true;
+            const agentId = h.players.find((p) => h.sim.originalRoles(h.code)[p.id] === "agent")!.id;
+            const res = await asUser(HOST_USER, () => mafia.killCheaterMafiaPlayer({ roomCode: h.code, playerId: agentId, seq: h.seq }));
+            if (!res.success) h.v(`ذبح المنشئ للعميل انرفض: ${res.error}`);
+          },
+        },
+        (r, sim, code, players) => (killed && r.agent!.aliveAtNight[2] === false ? afterDeath(r, sim, code, players) : "المنشئ ما ذبح العميل باليوم الأول")
+      );
+      report(name, problem, deathDetail(r));
+    }
+
+    // 11) المنتقم: المافيا يذبحونه بالليلة 1 وهدفه العميل — العميل سرّب قبل يموت (إعلانه يطلع ذاك الصبح)
+    {
+      const name = `${mode}: المنتقم ياخذ العميل معه — إعلانه ذاك الصبح بس، وبعدها لا`;
+      const { r, problem } = await scenarioGame(
+        { ...death11, optionalRoles: ["agent", "suicide"] },
+        {
+          name,
+          pick: ({ step, options, roles, alive, originalRoles, night }) => {
+            const agent = byRole(originalRoles, "agent", alive);
+            const avenger = byRole(originalRoles, "suicide", alive);
+            if (step === "suicide") return agent && options.some((o) => o.id === agent) ? agent : undefined;
+            if (step === "doctor") return options.find((o) => o.id !== agent && o.id !== avenger)?.id;
+            if (step === "mafia") return night === 1 && avenger && options.some((o) => o.id === avenger) ? avenger : killAvoiding(options, roles, []);
+            return undefined;
+          },
+          vote: () => null,
+        },
+        (r, sim, code, players) => {
+          const m1 = morningOf(r, 1);
+          if (!m1?.kinds.includes("bomb")) return `المنتقم ما انفجر (صباح 1: [${m1?.kinds}])`;
+          if (!m1.kinds.includes("agent_leak")) return "ما طلع إعلان العميل بصباح ليلة موته (سرّب قبل يموت)";
+          return afterDeath(r, sim, code, players);
+        }
+      );
+      report(name, problem, deathDetail(r));
     }
   }
 }

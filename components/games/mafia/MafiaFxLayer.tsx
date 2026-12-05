@@ -4,6 +4,7 @@
 import React, { useEffect, useState } from "react";
 import { subscribeMafiaFx, type MafiaFxEvent, type MafiaFxKind } from "@/lib/game/mafia-fx";
 import { MAFIA_BACKGROUNDS, mafiaCardSrc, mafiaIconSrc } from "@/constants/mafia";
+import { AGENT_KILLED_TEXT } from "@/lib/game/mafia-engine";
 import { NameCard } from "./MafiaParts";
 import { Brackets, HexShield, RuneCircle, SplitCard } from "./MafiaNightFx";
 import "./mafia-fx.css";
@@ -75,7 +76,7 @@ function KillScene({ fx }: SceneProps) {
         </div>
       </div>
       <Caption
-        small={fx.kind === "kill" ? "تم الاغتيال" : undefined}
+        small={fx.kind === "kill" ? (d.agentKilled ? AGENT_KILLED_TEXT : "تم الاغتيال") : undefined}
         title={personal ? d.title : d.text}
         sub={personal ? d.sub : undefined}
         tone="red"
