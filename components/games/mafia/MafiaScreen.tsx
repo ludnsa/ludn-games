@@ -383,7 +383,7 @@ function DevRolesPanel({ ctx }: { ctx: MafiaGameCtx }) {
 /** وضع التجربة: كل مؤثر بأسماء ونصوص تجربة (نفس شكل نصوص اللعبة) */
 const DEV_CUES: { label: string; sound: MafiaSound | null; fx?: MafiaFxKind; data?: MafiaFxData; silent?: boolean }[] = [
   { label: "اغتيال", sound: "horror", fx: "kill", data: { name: "فهد", text: "حماية فاشلة… المافيا ذبحوا فهد" } },
-  { label: "الضحية", sound: "horror", fx: "victim", data: { role: "doctor", title: "المافيا ذبحوك!", sub: "يا حرام… طلعت من اللعبة" } },
+  { label: "الضحية", sound: "horror", fx: "victim", data: { name: "فهد", title: "أنت مقتول!", sub: "لا تتكلم" } },
   { label: "حماية", sound: "heal", fx: "saved", data: { name: "عبدالله", text: "حماية صحيحة! محاولة الذبح كانت على عبدالله" } },
   { label: "انحميت", sound: "heal", fx: "escaped", data: { name: "عبدالله" } },
   { label: "جندي", sound: "shield", fx: "soldier", data: { name: "تركي", text: "المافيا حاولوا يذبحون تركي… بس طلع الجندي ودافع عن نفسه ونجا!" } },
@@ -395,11 +395,12 @@ const DEV_CUES: { label: string; sound: MafiaSound | null; fx?: MafiaFxKind; dat
   { label: "ساحر", sound: "magic", fx: "magic", data: { text: "الساحر اختار فئة" } },
   { label: "صحفي", sound: "camera", fx: "journalist", data: { name: "نورة", role: "citizen", text: "الصحفي كشف: نورة فئته مواطن" } },
   { label: "منتقم", sound: "bomb", fx: "bomb", data: { name: "خالد", fate: "killed", text: "المنتقم فجّر نفسه وأخذ معه خالد!" } },
-  { label: "هدف المنتقم", sound: "bomb", fx: "victim_bomb", data: { title: "المنتقم أخذك معه!", sub: "كنت في المكان الغلط" } },
+  { label: "هدف المنتقم", sound: "bomb", fx: "victim_bomb", data: { title: "أنت مقتول!", sub: "لا تتكلم" } },
   { label: "طلع بالتصويت", sound: "horror", fx: "doom", data: { name: "ماجد", text: "ماجد طلع بالتصويت!" } },
+  { label: "انطردت", sound: "horror", fx: "victim_doom", data: { name: "ماجد", title: "أنت مقتول!", sub: "لا تتكلم" } },
   { label: "الممنوع انقتل", sound: "horror", fx: "hushed", data: { name: "خالد", icon: "silencer", text: "خالد تكلم وهو ممنوع… وانقتل!" } },
   { label: "قناص", sound: "shot", fx: "snipe", data: { name: "فهد", text: "🎯 سعد القناص أطلق على فهد" } },
-  { label: "صادك القناص", sound: "shot", fx: "victim_snipe", data: { name: "فهد", title: "القناص صادك!", sub: "طلقة وحدة… وطلعت من اللعبة" } },
+  { label: "صادك القناص", sound: "shot", fx: "victim_snipe", data: { name: "فهد", title: "أنت مقتول!", sub: "لا تتكلم" } },
   { label: "شيخ منظم", sound: null, fx: "sheikh_led", data: { name: "سلطان" }, silent: true },
   { label: "شيخ عشوائي", sound: null, fx: "sheikh_open", data: { names: ["فهد", "نورة", "تركي", "ريم", "سلطان", "هند"] }, silent: true },
   { label: "بومة", sound: "owl" },

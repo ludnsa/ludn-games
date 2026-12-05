@@ -319,24 +319,26 @@ function VictimClassicScene({ fx }: SceneProps) {
   );
 }
 
-/** طلع بالتصويت: بطاقة اسمه تطيح وتختفي في الظلام */
+/** طلع بالتصويت: بطاقة اسمه تطيح وتختفي في الظلام — وعلى جواله هو: نفس الطيحة على بطاقة "أنت" ونص الموت */
 function DoomScene({ fx }: SceneProps) {
+  const d = fx.data;
+  const me = fx.kind === "victim_doom";
   return (
     <div className="mfx-st" style={sceneStyle(0.3)}>
       <span className="mfx-doom-dark" />
       <div className="mfx-st-card">
         <div className="mfx-doom-fall">
-          <NameCard name={fx.data.name} width={CARD_W} />
+          <NameCard name={d.name} me={me} width={CARD_W} />
         </div>
       </div>
-      <Caption title={fx.data.text} tone="gold" />
+      <Caption title={me ? d.title : d.text} sub={me ? d.sub : undefined} tone="gold" />
     </div>
   );
 }
 
 /**
  * 07 طلقة القناص: منظار يقرّب على بطاقة اسم الهدف، طلقة (فلاش)، شق زجاج، والبطاقة تطيح وتطفي.
- * الطلقة على الجندي: نفس المنظار والطلقة بس البطاقة ما تطيح (بعدها درع الجندي). وعلى جوال الهدف: "القناص صادك!".
+ * الطلقة على الجندي: نفس المنظار والطلقة بس البطاقة ما تطيح (بعدها درع الجندي). وعلى جوال الهدف: بطاقة "أنت" و"أنت مقتول!".
  */
 function SnipeScene({ fx }: SceneProps) {
   const d = fx.data;
@@ -444,6 +446,7 @@ const SCENES: Partial<Record<MafiaFxKind, (props: SceneProps) => React.ReactNode
   bomb: BombScene,
   victim_bomb: VictimClassicScene,
   doom: DoomScene,
+  victim_doom: DoomScene,
   snipe: SnipeScene,
   snipe_shield: SnipeScene,
   victim_snipe: SnipeScene,

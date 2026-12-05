@@ -13,7 +13,7 @@ import type { MafiaNightStep, MafiaRole } from "@/types";
 export type MafiaFxKind =
   /** 02 الاغتيال: الشق على بطاقة اسم الضحية (الكل) */
   | "kill"
-  /** 02 على جوال الضحية: نفس الشق على بطاقة فئته هو، و"المافيا ذبحوك!" */
+  /** 02 على جوال الضحية: نفس الشق على بطاقة "أنت"، و"أنت مقتول!" */
   | "victim"
   /** 04 الحماية: الدرع حول بطاقة اسم اللي انحمى (الكل) */
   | "saved"
@@ -41,6 +41,8 @@ export type MafiaFxKind =
   | "victim_bomb"
   /** طلع بالتصويت: بطاقة اسمه تطيح وتختفي في الظلام */
   | "doom"
+  /** طلع بالتصويت، على جواله هو: نفس الطيحة على بطاقة "أنت"، و"أنت مقتول!" (نفس الطول) */
+  | "victim_doom"
   /** المنشئ ذبح الممنوع اللي تكلم أو الغشاش: شق 02 على بطاقة اسمه مع أيقونة المسكت أو المافيا */
   | "hushed"
   | "victim_hushed"
@@ -49,7 +51,7 @@ export type MafiaFxKind =
   | "snipe"
   /** 07 الطلقة على الجندي: نفس المنظار، والبطاقة ما تطيح (بعدها درع الجندي 13) */
   | "snipe_shield"
-  /** 07 على جوال اللي انضرب: "القناص صادك!" */
+  /** 07 على جوال اللي انضرب: بطاقة "أنت"، و"أنت مقتول!" */
   | "victim_snipe"
   /** 14 الشيخ: منظم (باب المجلس ينفتح) أو عشوائي (فقاعات كلام) */
   | "sheikh_led"
@@ -108,6 +110,7 @@ const FX_SPEC: Record<MafiaFxKind, { length: number; key: number }> = {
   bomb: { length: MORNING_FX_SECONDS, key: 0.31 },
   victim_bomb: { length: MORNING_FX_SECONDS, key: 0.31 },
   doom: { length: 2.8, key: 0.35 },
+  victim_doom: { length: 2.8, key: 0.35 },
   hushed: { length: MORNING_FX_SECONDS, key: 0.31 },
   victim_hushed: { length: MORNING_FX_SECONDS, key: 0.31 },
   victim_cheat: { length: MORNING_FX_SECONDS, key: 0.31 },

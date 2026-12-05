@@ -143,7 +143,7 @@ export function mafiaMorningCues(announcements: MafiaAnnouncement[], who: Mornin
       case "kill": {
         const name = who.nameOf(a.targetId);
         if (a.targetId && a.targetId === who.id) {
-          cues.push({ at, sound, fx: "victim", data: { name, title: "المافيا ذبحوك!", sub: "يا حرام… طلعت من اللعبة" } });
+          cues.push({ at, sound, fx: "victim", data: { name, ...DEATH_ME } });
         } else cues.push({ at, sound, fx: kind, data: { name, text } });
         return;
       }
@@ -195,7 +195,7 @@ export function mafiaMorningCues(announcements: MafiaAnnouncement[], who: Mornin
           }
         }
         if (a.targetId && a.targetId === who.id) {
-          cues.push({ at, sound, fx: "victim_bomb", data: { name, role: "suicide", title: "المنتقم أخذك معه!", sub: "كنت في المكان الغلط" } });
+          cues.push({ at, sound, fx: "victim_bomb", data: { name, role: "suicide", ...DEATH_ME } });
         } else cues.push({ at, sound, fx: kind, data: { name, fate, text } });
         if (bombBlocked(a)) {
           const next = at + MORNING_SLOT_MS;
@@ -218,6 +218,9 @@ export function mafiaMorningCues(announcements: MafiaAnnouncement[], who: Mornin
 
 /** النسخة الخاصة لدرع الجندي (النص الجديد المعتمد) */
 const SOLDIER_ME = { title: "درعك صدّ الضربة!", sub: "انكشفت للكل… وما عاد عندك درع" };
+
+/** نص الموت على جوال اللي مات بس — نفسه لكل طرق الموت (الذبح والطلقة والانفجار والمنشئ والتصويت) */
+const DEATH_ME = { title: "أنت مقتول!", sub: "لا تتكلم" } as const;
 
 /** شاشة النهاية: أول قلبة بطاقة (ثواني بعد بدايتها) — صوت الفوز يتزامن عليها */
 export const WIN_KEY_AT = { mafia: 1.0, town: 1.0, joker: 0.6 } as const;
@@ -1021,10 +1024,12 @@ export function useMafiaGame(
           cueMafia("womp");
           break;
         }
-        // طلع أحد: بطاقة اسمه تطيح وتختفي في الظلام (نفس نص الشاشة)
+        // طلع أحد: بطاقة اسمه تطيح وتختفي في الظلام (نفس نص الشاشة) — وعلى جواله هو: بطاقة "أنت" ونص الموت،
+        // بنفس الطول عشان انفجار المنتقم بعدها يظل بوقته. (الجوكر لو طلع يفوز، واللعبة تنتهي على طول بدون هالمرحلة)
         const who = whoRef.current();
         const name = who.nameOf(result.eliminatedId);
-        cueMafia("horror", "doom", { data: { name, text: `${name} طلع بالتصويت!` }, length: VOTE_DOOM_SECONDS });
+        if (result.eliminatedId === who.id) cueMafia("horror", "victim_doom", { data: { name, ...DEATH_ME }, length: VOTE_DOOM_SECONDS });
+        else cueMafia("horror", "doom", { data: { name, text: `${name} طلع بالتصويت!` }, length: VOTE_DOOM_SECONDS });
         // المنتقم طلع بالتصويت: ينفجر بعدها على آخر واحد اختاره (وكل شي يخلص قبل ما تنتهي المرحلة)
         const bombAt = VOTE_DOOM_SECONDS * 1000 + 150;
         if (result.bombId) {
@@ -1034,7 +1039,7 @@ export function useMafiaGame(
             setTimeout(
               () =>
                 result.bombId === who.id
-                  ? cueMafia("bomb", "victim_bomb", { data: { role: "suicide", title: "المنتقم أخذك معه!", sub: "كنت في المكان الغلط" }, length: VOTE_BOMB_SECONDS })
+                  ? cueMafia("bomb", "victim_bomb", { data: { role: "suicide", ...DEATH_ME }, length: VOTE_BOMB_SECONDS })
                   : cueMafia("bomb", "bomb", { data: { name: target, fate: "killed", text }, length: VOTE_BOMB_SECONDS }),
               bombAt
             )
@@ -1080,7 +1085,7 @@ export function useMafiaGame(
         if (bomb) {
           const len =
             bomb.targetId && bomb.targetId === who.id
-              ? cueMafia("bomb", "victim_bomb", { data: { role: "suicide", title: "المنتقم أخذك معه!", sub: "كنت في المكان الغلط" } })
+              ? cueMafia("bomb", "victim_bomb", { data: { role: "suicide", ...DEATH_ME } })
               : cueMafia("bomb", "bomb", { data: { name: who.nameOf(bomb.targetId) || undefined, fate: bomb.targetId ? "killed" : undefined, text: bomb.text } });
           introMs = len * 1000 + 300;
         }
@@ -1574,11 +1579,7 @@ export function useMafiaGame(
     const who = whoRef.current();
     const icon: MafiaRole = lastHushedCheat ? "mafia" : "silencer";
     if (mine) {
-      cueMafia("horror", lastHushedCheat ? "victim_cheat" : "victim_hushed", {
-        data: lastHushedCheat
-          ? { name: who.name ?? undefined, icon, title: "انذبحت بسبب الغش!", sub: "المنشئ صادك… وطلعت من اللعبة" }
-          : { name: who.name ?? undefined, icon, title: "تكلمت وأنت ممنوع!", sub: "المسكت سكّتك… وطلعت من اللعبة" },
-      });
+      cueMafia("horror", lastHushedCheat ? "victim_cheat" : "victim_hushed", { data: { name: who.name ?? undefined, icon, ...DEATH_ME } });
     } else cueMafia("horror", "hushed", { data: { name: who.nameOf(lastHushedId), icon, text: lastHushedText } });
   }, [hushedCount, lastHushedId, lastHushedCheat, lastHushedText]);
 
@@ -1615,7 +1616,7 @@ export function useMafiaGame(
       return () => clearTimeout(t);
     }
     const len = mine
-      ? cueMafia("shot", "victim_snipe", { data: { name, title: "القناص صادك!", sub: "طلقة وحدة… وطلعت من اللعبة" } })
+      ? cueMafia("shot", "victim_snipe", { data: { name, ...DEATH_ME } })
       : cueMafia("shot", "snipe", { data: { name, text } });
     shotFxUntil.current = Date.now() + len * 1000 + 300;
   }, [shotCount, lastShotTarget, lastShotShield, lastShotText]);
