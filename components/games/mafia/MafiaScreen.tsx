@@ -122,8 +122,10 @@ export default function MafiaScreen({
   const isNight = NIGHT_PHASES.includes(phase);
   const isDead = !me.alive && phase !== "lobby" && phase !== "ended" && phase !== "closed";
   // الممنوع: شريطه نفس نص مؤثره بالصباح ("أنت ممنوع من الكلام اليوم!") — متخفي (مكانه محجوز) لين ينشال المؤثر
-  const silenceIdx = phase === "morning" && ctx.phaseLive ? (room.announcements ?? []).findIndex((a) => a.kind === "silence") : -1;
-  const silenceWait = silenceIdx >= 0 && !ctx.fxTextShown(`m${silenceIdx}`);
+  const silenceIdx = (phase === "morning" || phase === "discussion") && ctx.phaseLive ? (room.announcements ?? []).findIndex((a) => a.kind === "silence") : -1;
+  // الصباح: بعد ما ينشال مؤثر الممنوع. النقاش (المنشئ بدأه ومؤثر الممنوع للحين شغّال): بعد ما ينشال
+  const silenceWait =
+    silenceIdx >= 0 && (phase === "morning" ? !ctx.fxTextShown(`m${silenceIdx}`) : ctx.morningFxHeld.includes(silenceIdx));
   const showTimer =
     phase !== "discussion" && phase !== "morning" && phase !== "lobby" && phase !== "ended" && phase !== "closed";
   const PhaseIcon = PHASE_ICON[phase];

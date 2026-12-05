@@ -271,6 +271,7 @@ export function MafiaDiscussion({ ctx }: { ctx: MafiaGameCtx }) {
   const shots = all.filter(isSnipe).slice(0, ctx.shotsShown);
   const hushedLater = new Set(all.filter((a) => a.kind === "hushed_kill" || a.kind === "cheat_kill").slice(ctx.hushedShown));
   const results = all.filter((a) => !isSheikhRule(a) && !isSnipe(a) && !hushedLater.has(a));
+  const resultsWait = ctx.morningFxHeld.length > 0;
   const canShoot = ctx.me?.role === "sniper" && ctx.me.alive && !ctx.me.abilityUsed;
   return (
     <div className="flex flex-col gap-3">
@@ -301,9 +302,9 @@ export function MafiaDiscussion({ ctx }: { ctx: MafiaGameCtx }) {
 
       {sheikhRule && <SheikhRule ctx={ctx} rule={sheikhRule} />}
 
-      {/* نتائج الليل تظل قدامهم طول النقاش عشان يحللون */}
+      {/* نتائج الليل تظل قدامهم طول النقاش عشان يحللون. بدأ النقاش ومؤثر صباح شغّال: بعد ما ينشال (مكانها محجوز) */}
       {results.length > 0 && (
-        <Panel>
+        <Panel key={resultsWait ? "w" : "s"} className={resultsWait ? "invisible" : ""}>
           <h3 className="text-[15px] font-black mb-2 flex items-center gap-2">
             <Sunrise size={18} className="text-ludn-gold-text" /> نتائج الليلة {room?.night_number}
           </h3>

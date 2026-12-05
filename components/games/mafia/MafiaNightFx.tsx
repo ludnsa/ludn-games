@@ -317,31 +317,8 @@ export function MagicianCards({
   );
 }
 
-/**
- * السريع: اختيار الساحر ينحفظ لحظة ما يأكد (ويتمسح لو فشل الطلب)، عشان الذوبان يطلع فوق مهمته الجديدة
- * لبقية الليل — شاشته تتحول على طول لمهمة الفئة الجديدة. لو عدّى الليلة: ما ينحفظ شي.
- */
-const magPicks = new Map<string, MafiaRole>();
-export function rememberMagicianPick(key: string, role: MafiaRole | null) {
-  if (role) magPicks.set(key, role);
-  else magPicks.delete(key);
-  try {
-    if (role) window.sessionStorage.setItem(`mafia_magpick:${key}`, role);
-    else window.sessionStorage.removeItem(`mafia_magpick:${key}`);
-  } catch {
-    // التخزين مقفل: الذاكرة تكفي
-  }
-}
-export function magicianPickOf(key: string): MafiaRole | null {
-  const hit = magPicks.get(key);
-  if (hit) return hit;
-  try {
-    const v = window.sessionStorage.getItem(`mafia_magpick:${key}`);
-    return v && v in MAFIA_ROLES ? (v as MafiaRole) : null;
-  } catch {
-    return null;
-  }
-}
+/** اختيار الساحر بالسريع (الذوبان فوق مهمته الجديدة): الذاكرة بـ lib/game/mafia-fx — تنمسح مع الجولة الجديدة */
+export { magicianPickOf, rememberMagicianPick } from "@/lib/game/mafia-fx";
 
 /** بعد الاختيار: بطاقة الساحر تذوب وتصير الفئة الجديدة (مرة وحدة) */
 export function MagicianMelt({ role, seenKey }: { role: MafiaRole; seenKey: string | null }) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { getMafiaSoundTiming, playMafiaSound, type MafiaSound } from "@/lib/game/mafia-sounds";
+import { MAFIA_ROLES } from "@/constants/mafia";
 import type { MafiaNightStep, MafiaRole } from "@/types";
 
 /**
@@ -225,5 +226,51 @@ export function markMafiaFxSeen(key: string) {
     window.sessionStorage.setItem(`mafia_fx:${key}`, "1");
   } catch {
     // التخزين مقفل (تصفح خاص): الذاكرة تكفي لين يحدّث الصفحة
+  }
+}
+
+/**
+ * السريع: اختيار الساحر ينحفظ لحظة ما يأكد (ويتمسح لو فشل الطلب)، عشان الذوبان يطلع فوق مهمته الجديدة
+ * لبقية الليل — شاشته تتحول على طول لمهمة الفئة الجديدة. لو عدّى الليلة: ما ينحفظ شي.
+ */
+const magPicks = new Map<string, MafiaRole>();
+export function rememberMagicianPick(key: string, role: MafiaRole | null) {
+  if (role) magPicks.set(key, role);
+  else magPicks.delete(key);
+  try {
+    if (role) window.sessionStorage.setItem(`mafia_magpick:${key}`, role);
+    else window.sessionStorage.removeItem(`mafia_magpick:${key}`);
+  } catch {
+    // التخزين مقفل: الذاكرة تكفي
+  }
+}
+export function magicianPickOf(key: string): MafiaRole | null {
+  const hit = magPicks.get(key);
+  if (hit) return hit;
+  try {
+    const v = window.sessionStorage.getItem(`mafia_magpick:${key}`);
+    return v && v in MAFIA_ROLES ? (v as MafiaRole) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * جولة جديدة بنفس الغرفة (غرفة الانتظار أو كشف الأدوار): مفاتيح المؤثرات الخاصة واختيار الساحر فيها كود الغرفة
+ * ورقم الليلة بس، والليالي ترجع تبدأ من 1 — فاللي من الجولة اللي قبل ينمسح، وإلا مؤثر الجولة الجديدة ما يتحرك
+ * (يحسبه "انشاف")، والذوبان يطلع لجوال كان ساحر بنفس رقم الليلة
+ */
+export function forgetMafiaRoomFx(roomCode: string) {
+  const ofRoom = (key: string) => key.split(":")[1] === roomCode;
+  [...seenMemory].filter(ofRoom).forEach((k) => seenMemory.delete(k));
+  [...magPicks.keys()].filter(ofRoom).forEach((k) => magPicks.delete(k));
+  try {
+    const stored: string[] = [];
+    for (let i = 0; i < window.sessionStorage.length; i++) stored.push(window.sessionStorage.key(i) ?? "");
+    stored
+      .filter((k) => (k.startsWith("mafia_fx:") || k.startsWith("mafia_magpick:")) && ofRoom(k.slice(k.indexOf(":") + 1)))
+      .forEach((k) => window.sessionStorage.removeItem(k));
+  } catch {
+    // التخزين مقفل: الذاكرة انمسحت وتكفي
   }
 }
