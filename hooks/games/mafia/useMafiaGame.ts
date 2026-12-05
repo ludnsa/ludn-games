@@ -611,7 +611,13 @@ export function useMafiaGame(
         { event: "UPDATE", schema: "public", table: "mafia_rooms", filter: `room_code=eq.${roomCode}` },
         (payload) => {
           roomEventAt.current = Date.now();
-          setRoom((prev) => ({ ...(prev || {}), ...payload.new }) as MafiaRoom);
+          // رقم المرحلة ما ينقص أبداً: نسخة قديمة من البث توصل متأخرة (بعد ما القراءة جابت المرحلة الجديدة) ما ترجّع
+          // الشاشة لمرحلة قديمة — كانت ترجع لحظة وترجع، فشاشة المرحلة ومؤثرها ينركّبون مرتين
+          setRoom((prev) => {
+            const next = payload.new as MafiaRoom;
+            if (prev && typeof next.phase_seq === "number" && next.phase_seq < prev.phase_seq) return prev;
+            return { ...(prev || {}), ...next } as MafiaRoom;
+          });
         }
       )
       .on(
