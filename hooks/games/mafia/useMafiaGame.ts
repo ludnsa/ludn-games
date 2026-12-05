@@ -1195,7 +1195,7 @@ export function useMafiaGame(
         break;
       }
       case "discussion": {
-        // المنشئ بدأ النقاش ومؤثر صباح للحين شغّال (مؤثرات الصباح الباقية تنلغي): قائمة النتائج تنتظره ينشال
+        // المنشئ بدأ النقاش ومؤثر صباح للحين شغّال (مؤثرات الصباح الباقية تنلغي): سطره بقائمة النتائج ينتظره ينشال
         if (morningAt.current.seq === room.phase_seq - 1) {
           const elapsed = Date.now() - morningAt.current.at;
           const cueAt = mafiaMorningSchedule(room.announcements);
@@ -1811,7 +1811,7 @@ export function useMafiaGame(
     /** النص اللي فيه نفس معلومة مؤثر هالمرحلة يطلع؟ (المرحلة انعرضت مباشرة: بعد ما ينشال المؤثر. وإلا: على طول) */
     fxTextShown: (key: string) => !phaseLive || (room !== null && revealed.includes(`${room.phase_seq}:${key}`)),
     /**
-     * المنشئ بدأ النقاش ومؤثر صباح للحين شغّال: أرقام سطوره (بدأ مؤثرها وما انشال) — قائمة النتائج تنتظرها، وشريط
+     * المنشئ بدأ النقاش ومؤثر صباح للحين شغّال: أرقام سطوره (بدأ مؤثرها وما انشال) — سطرها بقائمة النتائج ينتظر، وشريط
      * الممنوع لو مؤثره هو. بعد ما ينشال (results): فاضية
      */
     morningFxHeld:

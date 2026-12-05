@@ -271,7 +271,8 @@ export function MafiaDiscussion({ ctx }: { ctx: MafiaGameCtx }) {
   const shots = all.filter(isSnipe).slice(0, ctx.shotsShown);
   const hushedLater = new Set(all.filter((a) => a.kind === "hushed_kill" || a.kind === "cheat_kill").slice(ctx.hushedShown));
   const results = all.filter((a) => !isSheikhRule(a) && !isSnipe(a) && !hushedLater.has(a));
-  const resultsWait = ctx.morningFxHeld.length > 0;
+  // المنشئ بدأ النقاش ومؤثر صباح للحين شغّال: سطره بس ينتظر ينشال (مكانه محجوز)، والباقي على طول
+  const held = new Set(ctx.morningFxHeld);
   const canShoot = ctx.me?.role === "sniper" && ctx.me.alive && !ctx.me.abilityUsed;
   return (
     <div className="flex flex-col gap-3">
@@ -302,15 +303,15 @@ export function MafiaDiscussion({ ctx }: { ctx: MafiaGameCtx }) {
 
       {sheikhRule && <SheikhRule ctx={ctx} rule={sheikhRule} />}
 
-      {/* نتائج الليل تظل قدامهم طول النقاش عشان يحللون. بدأ النقاش ومؤثر صباح شغّال: بعد ما ينشال (مكانها محجوز) */}
+      {/* نتائج الليل تظل قدامهم طول النقاش عشان يحللون */}
       {results.length > 0 && (
-        <Panel key={resultsWait ? "w" : "s"} className={resultsWait ? "invisible" : ""}>
+        <Panel>
           <h3 className="text-[15px] font-black mb-2 flex items-center gap-2">
             <Sunrise size={18} className="text-ludn-gold-text" /> نتائج الليلة {room?.night_number}
           </h3>
           <ul className="flex flex-col gap-1.5">
             {results.map((a, i) => (
-              <li key={i} className={`${INSET} flex items-center gap-2.5 p-2.5`}>
+              <li key={i} className={`${INSET} flex items-center gap-2.5 p-2.5 ${held.has(all.indexOf(a)) ? "invisible" : ""}`}>
                 <AnnouncementIcon kind={a.kind} className="w-9 h-9" />
                 <span className="text-[13px] font-bold leading-snug">{a.text}</span>
               </li>
