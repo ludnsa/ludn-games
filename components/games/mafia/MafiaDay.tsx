@@ -24,7 +24,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { MAFIA_SKIP_KEY, blastText, isSecretVote } from "@/lib/game/mafia-engine";
-import { mafiaMorningSchedule, VOTE_DOOM_SECONDS, type MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
+import { FX_TEXT_GAP_MS, mafiaMorningTextSchedule, VOTE_TEXT_AT_MS, type MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
+import { mafiaFxSeconds } from "@/lib/game/mafia-fx";
 import {
   AnnouncementIcon,
   DiscussionTimePicker,
@@ -46,7 +47,9 @@ function votersOf(room: MafiaRoom, key: string, nameOf: (id: string) => string):
 
 export function MafiaMorning({ ctx }: { ctx: MafiaGameCtx }) {
   const announcements = ctx.room?.announcements ?? [];
-  const schedule = mafiaMorningSchedule(announcements);
+  // كل سطر بعد ما يخلص مؤثره (نفس المعلومة ما تطلع مرتين فوق بعض). فتح الصفحة بنص الصباح: كلها على طول
+  const textAt = mafiaMorningTextSchedule(announcements);
+  const live = ctx.phaseLive;
   // الاختيار محلي (فوري)، وينحفظ مع ضغطة "ابدأ النقاش"
   const [discussion, setDiscussion] = useState(
     () => ctx.room?.settings.discussionSeconds ?? MAFIA_CONFIG.DISCUSSION_SECONDS
@@ -65,7 +68,7 @@ export function MafiaMorning({ ctx }: { ctx: MafiaGameCtx }) {
           className={`flex items-center gap-2.5 p-2.5 rounded-2xl border animate-in fade-in slide-in-from-bottom-4 ${
             a.kind === "kill" ? "bg-linear-to-l from-ludn-surface/95 to-rose-900/40 border-rose-500/45" : "bg-ludn-surface/95 border-ludn-line"
           }`}
-          style={{ animationDelay: `${schedule[i]}ms`, animationDuration: "600ms", animationFillMode: "both" }}
+          style={{ animationDelay: `${live ? textAt[i] : 0}ms`, animationDuration: "600ms", animationFillMode: "both" }}
         >
           <AnnouncementIcon kind={a.kind} className="w-10 h-10" />
           <p className="text-[15px] font-black leading-snug">{a.text}</p>
@@ -140,16 +143,21 @@ function SheikhPicker({ ctx }: { ctx: MafiaGameCtx }) {
   );
 }
 
-/** نوع النقاش اللي اختاره الشيخ — منظم: بطاقته واسمه للكل */
-function SheikhRule({ ctx, rule }: { ctx: MafiaGameCtx; rule: MafiaAnnouncement }) {
+/**
+ * نوع النقاش اللي اختاره الشيخ — منظم: بطاقته واسمه للكل.
+ * delayMs: مؤثر الشيخ فيه نفس النص، فاللوحة تطلع بعد ما يخلص (لو دخلت النقاش مباشرة)
+ */
+function SheikhRule({ ctx, rule, delayMs }: { ctx: MafiaGameCtx; rule: MafiaAnnouncement; delayMs: number }) {
+  const wait = { animationDelay: `${delayMs}ms`, animationFillMode: "both" } as const;
   if (rule.kind === "sheikh_open") {
     return (
-      <p className={`${INFO} flex items-center justify-center gap-2 p-2`}>
+      <p className={`${INFO} flex items-center justify-center gap-2 p-2 animate-in fade-in duration-500`} style={wait}>
         <RoleIcon role="sheikh" className="w-9 h-9" /> نقاش عشوائي: الكل يتكلم
       </p>
     );
   }
   return (
+    <div className="animate-in fade-in duration-300" style={wait}>
     <Panel className="border-ludn-gold/60 flex items-center gap-4 animate-in zoom-in-95 duration-500">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={mafiaCardSrc("sheikh")} alt="الشيخ" draggable={false} className="w-24 sm:w-28 shrink-0 rounded-xl" />
@@ -163,6 +171,7 @@ function SheikhRule({ ctx, rule }: { ctx: MafiaGameCtx; rule: MafiaAnnouncement 
         </p>
       </div>
     </Panel>
+    </div>
   );
 }
 
@@ -254,8 +263,10 @@ export function MafiaDiscussion({ ctx }: { ctx: MafiaGameCtx }) {
   const dead = players.filter((p) => !p.is_alive);
   const all = room?.announcements ?? [];
   const sheikhRule = all.find(isSheikhRule);
-  const shots = all.filter(isSnipe);
-  const results = all.filter((a) => !isSheikhRule(a) && !isSnipe(a));
+  // بطاقة الطلقة وسطر "المنشئ ذبح" الجديدين: بعد ما يخلص مؤثرهم (نفس المعلومة)
+  const shots = all.filter(isSnipe).slice(0, ctx.shotsShown);
+  const hushedLater = new Set(all.filter((a) => a.kind === "hushed_kill" || a.kind === "cheat_kill").slice(ctx.hushedShown));
+  const results = all.filter((a) => !isSheikhRule(a) && !isSnipe(a) && !hushedLater.has(a));
   const canShoot = ctx.me?.role === "sniper" && ctx.me.alive && !ctx.me.abilityUsed;
   return (
     <div className="flex flex-col gap-3">
@@ -284,7 +295,13 @@ export function MafiaDiscussion({ ctx }: { ctx: MafiaGameCtx }) {
         <SnipeCard key={i} shot={s} />
       ))}
 
-      {sheikhRule && <SheikhRule ctx={ctx} rule={sheikhRule} />}
+      {sheikhRule && (
+        <SheikhRule
+          ctx={ctx}
+          rule={sheikhRule}
+          delayMs={ctx.phaseLive ? mafiaFxSeconds(sheikhRule.kind === "sheikh_led" ? "sheikh_led" : "sheikh_open") * 1000 + FX_TEXT_GAP_MS : 0}
+        />
+      )}
 
       {/* نتائج الليل تظل قدامهم طول النقاش عشان يحللون */}
       {results.length > 0 && (
@@ -406,7 +423,7 @@ export function MafiaVoteResult({ ctx }: { ctx: MafiaGameCtx }) {
 
   let Icon: LucideIcon = CircleSlash;
   let text = "محد صوّت… ولا أحد طلع";
-  // التعادل أو التخطي: ختم رمادي فوق النص (مع صوت womp)
+  // التعادل أو التخطي: ختم رمادي مكان النص (مع صوت womp)
   let stamp = "محد صوّت";
   if (result.reason === "player") {
     Icon = Gavel;
@@ -420,14 +437,25 @@ export function MafiaVoteResult({ ctx }: { ctx: MafiaGameCtx }) {
     text = "تعادل في الأصوات… محد طلع";
     stamp = "تعادل";
   }
-  const live = ctx.livePhaseSeq === ctx.room?.phase_seq;
+  // المؤثر اشتغل (دخلت النتيجة مباشرة): النص اللي فيه نفس معلومته ما يطلع فوقه أبداً —
+  // التخطي والتعادل: الختم بس (النص متخفي ومكانه محجوز). الطرد: النص بعد الطيحة. المنتقم: مربعه بعد الانفجار
+  // (وبعد الحماية أو الدرع لو هدفه نجا). بعد تحديث الصفحة (ما فيه مؤثر): النص على طول، بدون ختم
+  const live = ctx.phaseLive;
+  const stamped = live && result.reason !== "player";
+  const textWait = live && result.reason === "player" ? VOTE_TEXT_AT_MS.kick : 0;
+  const bombWait = !live ? 0 : result.bombBlocked ? VOTE_TEXT_AT_MS.blocked : VOTE_TEXT_AT_MS.bomb;
 
   return (
     <div className="flex flex-col items-center justify-center py-6 text-center">
       <Icon size={72} strokeWidth={1.4} className="mb-4 text-ludn-fg/90 animate-in zoom-in-50 duration-500" />
       <div className="relative">
-        <p className="font-display text-[30px] leading-tight animate-in fade-in slide-in-from-bottom-4 duration-700">{text}</p>
-        {result.reason !== "player" && <span className={`mfx-vstamp ${live ? "" : "mfx-still"}`}>{stamp}</span>}
+        <p
+          className={`font-display text-[30px] leading-tight animate-in fade-in slide-in-from-bottom-4 duration-700 ${stamped ? "invisible" : ""}`}
+          style={{ animationDelay: `${textWait}ms`, animationFillMode: "both" }}
+        >
+          {text}
+        </p>
+        {stamped && <span className="mfx-vstamp">{stamp}</span>}
       </div>
       {result.reason === "player" && !result.bombId && !result.bombBlocked && (
         <p className={`${LABEL} mt-2`}>وش كانت فئته؟ ما راح نقول</p>
@@ -435,7 +463,7 @@ export function MafiaVoteResult({ ctx }: { ctx: MafiaGameCtx }) {
       {(result.bombId || result.bombBlocked) && (
         <p
           className="mt-4 p-3.5 rounded-[22px] bg-orange-950/70 border border-orange-600/70 text-xl font-black leading-snug animate-in zoom-in-95 duration-500 flex items-center gap-3 text-right"
-          style={{ animationDelay: `${VOTE_DOOM_SECONDS * 1000}ms`, animationFillMode: "both" }}
+          style={{ animationDelay: `${bombWait}ms`, animationFillMode: "both" }}
         >
           <RoleIcon role="suicide" className="w-14 h-14" />
           <span>

@@ -66,7 +66,12 @@ export default function MafiaGameOver({ ctx }: { ctx: MafiaGameCtx }) {
       )}
 
       {/* اللعبة انحسمت بالليل (مين مات في ليلة الحسم)، أو بطلقة القناص */}
+      {/* الانفجار أو الطلقة اللي حسمت اللعبة (نفس المعلومة) يخلص أول، مثل انتظار شاشة الفوز */}
       {endNotes.length > 0 && (
+        <div
+          className={`animate-in fade-in duration-300 ${ctx.endIntroPending ? "invisible" : ""}`}
+          style={{ animationDelay: `${ctx.phaseLive ? ctx.endIntroMs : 0}ms`, animationFillMode: "both" }}
+        >
         <Panel className="border-rose-500/40">
           <h3 className="text-[15px] font-black mb-2 flex items-center gap-2">
             {endNotes.every((a) => a.kind === "snipe" || a.kind === "snipe_shield") ? (
@@ -88,6 +93,7 @@ export default function MafiaGameOver({ ctx }: { ctx: MafiaGameCtx }) {
             ))}
           </ul>
         </Panel>
+        </div>
       )}
 
       <Panel>
