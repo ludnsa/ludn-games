@@ -71,7 +71,9 @@ export function MafiaNightAct({ ctx }: { ctx: MafiaGameCtx }) {
         <RoleIcon role={step} className="w-12 h-12 mfx-step-icon mfx-step-pulse" />
         <p className="text-[15px] font-black text-ludn-fg/85">{MAFIA_NIGHT_STEPS[step].headline}</p>
       </div>
-      {fresh && <AgentLeakLine ctx={ctx} />}
+      {/* دور العميل نفسه: ورقة التسريب توصل المافيا وهم يختارون بسؤال التمويه — تطلع لهم من الدور اللي بعده
+          (بداية دور جديد)، عشان ما تطلع فوق القائمة وتنزّلها وقت الاختيار */}
+      {fresh && step !== "agent" && <AgentLeakLine ctx={ctx} />}
       {!fresh ? (
         // نفس الشكل عند الكل — ما يفضح مين صاحب الدور (سطر النت الضعيف يعتمد على نت الجوال، مو على دوره)
         <Panel className="flex flex-col items-center gap-4 py-12">
@@ -104,14 +106,17 @@ function FastNightAct({ ctx }: { ctx: MafiaGameCtx }) {
 
   return (
     <div className="flex flex-col gap-3">
-      {ctx.nightIntro && <NightIntroStrip />}
+      {/* ولا شي فوق القائمة يتغيّر طوله وقت الاختيار: شريط "الليل بدأ" وسطر المؤقت مكانهم محجوز طول الليل
+          (لو اختفوا والواحد يختار، القائمة ترتفع تحت إصبعه ويضغط اسم ثاني) */}
+      <NightIntroStrip hidden={!ctx.nightIntro} />
       {magRole && <MagicianMelt role={magRole} seenKey={magKey} />}
       <p className="flex items-center justify-center gap-2 text-[15px] font-black text-ludn-fg/85">
         <Moon size={20} className="shrink-0 text-indigo-300" /> الكل يختار الحين بنفس الوقت…
       </p>
       {/* نفس السطر عند الكل — ما يفضح مين عنده مهمة */}
-      {ctx.nightArming && <p className={NOTE}>المؤقت يبدأ أول ما توصل الشاشة لكل الجوالات</p>}
-      {fresh && <AgentLeakLine ctx={ctx} />}
+      <p className={`${NOTE} ${ctx.nightArming ? "" : "invisible"}`} aria-hidden={!ctx.nightArming}>
+        المؤقت يبدأ أول ما توصل الشاشة لكل الجوالات
+      </p>
       {!fresh ? (
         <Panel className="flex flex-col items-center gap-4 py-12">
           <Loader2 size={34} className="animate-spin text-ludn-gold" />
@@ -122,6 +127,8 @@ function FastNightAct({ ctx }: { ctx: MafiaGameCtx }) {
       ) : (
         <FunQuestion key={`${room.phase_seq}`} ctx={ctx} />
       )}
+      {/* ورقة التسريب (المافيا بس) توصل بأي لحظة بالليل السريع: تحت القائمة، عشان ما تنزّلها وقت الاختيار */}
+      {fresh && <AgentLeakLine ctx={ctx} />}
       <NightWaiting ctx={ctx} />
     </div>
   );

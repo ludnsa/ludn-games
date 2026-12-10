@@ -71,9 +71,10 @@ export function NightIntro() {
 }
 
 /** السريع: شريط صغير فوق المهمة (ما يغطيها — المؤقت شغال) */
-export function NightIntroStrip() {
+export function NightIntroStrip({ hidden = false }: { hidden?: boolean }) {
+  // hidden: ما يطلع، بس مكانه يظل محجوز (القائمة تحته ما تتحرك)
   return (
-    <p role="status" className="mfx-ni-strip">
+    <p role={hidden ? undefined : "status"} aria-hidden={hidden || undefined} className={`mfx-ni-strip ${hidden ? "invisible" : ""}`}>
       <span aria-hidden className="mfx-ni-strip-moon" />
       <span className="font-display text-[22px] leading-none">الليل بدأ</span>
       <span className="text-[13px] font-black text-indigo-200/80">غمّضوا عيونكم</span>

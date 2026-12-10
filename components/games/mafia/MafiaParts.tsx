@@ -34,8 +34,16 @@ export function WeakNetLine({ show }: { show: boolean }) {
   );
 }
 
-export function TimerBadge({ seconds, danger = 5 }: { seconds: number | null; danger?: number }) {
-  if (seconds === null) return null;
+export function TimerBadge({ seconds, danger = 5, reserve = false }: { seconds: number | null; danger?: number; reserve?: boolean }) {
+  // reserve: بدون رقم، المكان يظل محجوز بنفس المقاس (الشريط العلوي ما يطول فجأة وينزّل القائمة)
+  if (seconds === null && !reserve) return null;
+  if (seconds === null) {
+    return (
+      <span aria-hidden className="invisible min-w-14 px-3 py-1 rounded-xl font-display text-[22px] leading-tight tabular-nums text-center">
+        0
+      </span>
+    );
+  }
   const hot = seconds <= danger;
   const mm = Math.floor(seconds / 60);
   const ss = seconds % 60;

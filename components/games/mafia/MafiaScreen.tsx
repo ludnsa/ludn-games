@@ -169,7 +169,7 @@ export default function MafiaScreen({
             <span className="truncate pt-1">{phaseLabel(phase, room.night_number)}</span>
           </h1>
           {/* الليل السريع قبل ما يبدأ مؤقته (ننتظر أصحاب المهام يوصلهم دورهم): بدون عداد */}
-          {showTimer && <TimerBadge seconds={ctx.nightArming ? null : secondsLeft} danger={3} />}
+          {showTimer && <TimerBadge seconds={ctx.nightArming ? null : secondsLeft} danger={3} reserve={isNight} />}
         </div>
       </header>
 
