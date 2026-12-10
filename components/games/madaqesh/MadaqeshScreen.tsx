@@ -915,7 +915,7 @@ function MadaqeshClosed({ newCode }: { newCode?: string }) {
   return (
     <Panel className="text-center">
       <p className="text-6xl mb-3">🚪</p>
-      <h2 className="text-2xl font-black mb-2">المنشئ قفل الغرفة</h2>
+      <h2 className="text-2xl font-black mb-2">انقفلت الغرفة</h2>
       <p className={`font-bold ${MQ_MUTED} mb-5 leading-relaxed`}>
         تبون تكملون؟ واحد منكم يسجّل دخول ويسوي غرفة جديدة، ويرسل الكود للباقين 🔥
       </p>

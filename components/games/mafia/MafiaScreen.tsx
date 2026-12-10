@@ -449,7 +449,7 @@ function MafiaClosed({ newCode }: { newCode?: string }) {
   return (
     <Panel className="text-center grid gap-3 justify-items-center">
       <DoorClosed size={52} className="text-ludn-muted" strokeWidth={1.6} />
-      <h2 className={H_CARD}>{newCode ? "المنشئ سوّى غرفة جديدة" : "المنشئ قفل الغرفة"}</h2>
+      <h2 className={H_CARD}>{newCode ? "المنشئ سوّى غرفة جديدة" : "انقفلت الغرفة"}</h2>
       {newCode ? (
         <>
           <p className={LABEL}>الكود الجديد</p>

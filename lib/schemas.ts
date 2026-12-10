@@ -88,12 +88,14 @@ export const QuizLifelineSchema = z.object({
  * أي اسم محفوظ — حتى القديم الأطول من الحد. للرجوع بنفس الاسم بالضبط بس (لاعب داخل أصلاً)،
  * وما ينحفظ فيه اسم جديد. (الحد الكبير بالوحدات حماية من نص طويل مرة)
  */
-export const PlayerNameLooseSchema = z.string().trim().min(2, "الاسم قصير جداً").max(100, "الاسم طويل جداً");
+const NAME_TOO_LONG = `الاسم طويل، الحد ${PLAYER_NAME_MAX} حرف`;
+
+export const PlayerNameLooseSchema = z.string().trim().min(2, "الاسم قصير جداً").max(100, NAME_TOO_LONG);
 
 /** اسم جديد (إنشاء، دخول، تعديل): PLAYER_NAME_MAX حرف بالكثير، بالحروف اللي تبان */
 export const PlayerNameSchema = PlayerNameLooseSchema.refine(
   (name) => playerNameLength(name) <= PLAYER_NAME_MAX,
-  "الاسم طويل جداً"
+  NAME_TOO_LONG
 );
 
 export const QuizJoinSchema = z.object({
