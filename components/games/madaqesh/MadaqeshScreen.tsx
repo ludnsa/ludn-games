@@ -41,6 +41,7 @@ import {
 } from "@/constants/madaqesh";
 import type { MadaqeshGameCtx } from "@/hooks/games/madaqesh/useMadaqeshGame";
 import { writeMadaqeshSession } from "@/lib/game/madaqesh-session";
+import { clampPlayerName } from "@/lib/player-name";
 import type { MadaqeshPhase } from "@/types/madaqesh";
 import { currentBidderId } from "@/lib/game/madaqesh-engine";
 import { BalanceBoard, btn, Delta, Money, MoneyInput, Panel } from "./MadaqeshParts";
@@ -50,6 +51,7 @@ import {
   MQ_GOLD_GLOW,
   MQ_ICON,
   MQ_ICON_BTN,
+  MQ_INPUT,
   MQ_MODAL,
   MQ_MUTED,
   MQ_SELECTED,
@@ -171,6 +173,8 @@ function MadaqeshLobby({ ctx }: { ctx: MadaqeshGameCtx }) {
   const [showQR, setShowQR] = useState(false);
   const [editing, setEditing] = useState(false);
   const [kickArmed, setKickArmed] = useState<string | null>(null);
+  // المنشئ يعدّل اسم لاعب: رقم اللاعب والاسم اللي يكتبه
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   // قائمة الترتيب المفتوحة (لاعب واحد بكل مرة)
   const [orderOpen, setOrderOpen] = useState<string | null>(null);
   if (!room) return null;
@@ -228,69 +232,112 @@ function MadaqeshLobby({ ctx }: { ctx: MadaqeshGameCtx }) {
           {isHost && players.length > 1 && " — اضغط على الاسم عشان تحدد ترتيبه"}
         </p>
         <ol className="flex flex-col gap-2">
-          {players.map((p, i) => (
-            <li
-              key={p.id}
-              className={`relative flex items-center gap-2 py-2 px-3 rounded-2xl font-black animate-in zoom-in-95 ${
-                p.id === me?.id ? "bg-[#d6a531]/15 border-2 border-[#d6a531]/70" : MQ_TILE
-              }`}
-            >
-              {isHost && players.length > 1 ? (
-                <button
-                  type="button"
-                  onClick={() => setOrderOpen(p.id)}
-                  aria-haspopup="dialog"
-                  aria-expanded={orderOpen === p.id}
-                  aria-label={`ترتيب ${p.display_name}: ${MADAQESH_ORDINALS[i] ?? i + 1}`}
-                  className="flex-1 min-w-0 flex items-center gap-2 text-start -my-1 py-1 rounded-xl"
-                >
-                  <OrderBadge index={i} />
-                  {p.id === room.host_player_id && <Crown size={16} className={`${MQ_GOLD} shrink-0`} />}
-                  <span className="flex-1 min-w-0 break-words leading-tight">{p.display_name}</span>
-                  <ChevronDown size={18} className="shrink-0 text-slate-300" />
-                </button>
-              ) : (
-                <>
-                  <OrderBadge index={i} />
-                  {p.id === room.host_player_id && <Crown size={16} className={`${MQ_GOLD} shrink-0`} />}
-                  <span className="flex-1 min-w-0 break-words leading-tight">{p.display_name}</span>
-                </>
-              )}
-              {orderOpen === p.id && (
-                <OrderSheet
-                  name={p.display_name}
-                  index={i}
-                  count={players.length}
-                  onClose={() => setOrderOpen(null)}
-                  onPick={(pos) => {
-                    setOrderOpen(null);
-                    if (pos !== i) host.setPosition(p.id, pos);
+          {players.map((p, i) =>
+            renaming?.id === p.id ? (
+              <li key={p.id} className="py-2 px-3 rounded-2xl bg-[#d6a531]/15 border-2 border-[#d6a531]/70">
+                <form
+                  className="flex gap-2"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const name = renaming.name.trim();
+                    if (name === p.display_name) return setRenaming(null);
+                    const res = await host.rename(p.id, name);
+                    if (res?.success) setRenaming(null);
                   }}
-                />
-              )}
-              {isHost && (
-                <>
-                  {p.id !== room.host_player_id && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (kickArmed !== p.id) return setKickArmed(p.id);
-                        setKickArmed(null);
-                        await host.kick(p.id);
-                      }}
-                      onBlur={() => setKickArmed((c) => (c === p.id ? null : c))}
-                      aria-label={kickArmed === p.id ? `تأكيد طرد ${p.display_name}` : `طرد ${p.display_name}`}
-                      className={`shrink-0 h-9 rounded-xl flex items-center justify-center ${
-                        kickArmed === p.id ? "px-2.5 bg-[#b3202a] text-xs animate-pulse" : "w-9 bg-black/30 text-slate-300"
-                      }`}
-                    >
-                      {kickArmed === p.id ? "طرد؟" : <X size={18} />}
-                    </button>
-                  )}
-                </>
-              )}
-            </li>
-          ))}
+                >
+                  <input
+                    autoFocus
+                    value={renaming.name}
+                    onChange={(e) => setRenaming({ id: p.id, name: clampPlayerName(e.target.value) })}
+                    aria-label={`اسم ${p.display_name} الجديد`}
+                    className={`flex-1 min-w-0 px-3 py-2 ${MQ_INPUT} rounded-xl font-black`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || renaming.name.trim().length < 2}
+                    className="px-4 rounded-xl bg-[#d6a531] text-[#1a1204] font-black disabled:opacity-40"
+                  >
+                    حفظ
+                  </button>
+                  <button type="button" onClick={() => setRenaming(null)} className={`px-3 rounded-xl ${MQ_SMALL_BTN} font-black`}>
+                    إلغاء
+                  </button>
+                </form>
+              </li>
+            ) : (
+              <li
+                key={p.id}
+                className={`relative flex items-center gap-2 py-2 px-3 rounded-2xl font-black animate-in zoom-in-95 ${
+                  p.id === me?.id ? "bg-[#d6a531]/15 border-2 border-[#d6a531]/70" : MQ_TILE
+                }`}
+              >
+                {isHost && players.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => setOrderOpen(p.id)}
+                    aria-haspopup="dialog"
+                    aria-expanded={orderOpen === p.id}
+                    aria-label={`ترتيب ${p.display_name}: ${MADAQESH_ORDINALS[i] ?? i + 1}`}
+                    className="flex-1 min-w-0 flex items-center gap-2 text-start -my-1 py-1 rounded-xl"
+                  >
+                    <OrderBadge index={i} />
+                    {p.id === room.host_player_id && <Crown size={16} className={`${MQ_GOLD} shrink-0`} />}
+                    <span className="flex-1 min-w-0 break-words leading-tight">{p.display_name}</span>
+                    <ChevronDown size={18} className="shrink-0 text-slate-300" />
+                  </button>
+                ) : (
+                  <>
+                    <OrderBadge index={i} />
+                    {p.id === room.host_player_id && <Crown size={16} className={`${MQ_GOLD} shrink-0`} />}
+                    <span className="flex-1 min-w-0 break-words leading-tight">{p.display_name}</span>
+                  </>
+                )}
+                {orderOpen === p.id && (
+                  <OrderSheet
+                    name={p.display_name}
+                    index={i}
+                    count={players.length}
+                    onClose={() => setOrderOpen(null)}
+                    onPick={(pos) => {
+                      setOrderOpen(null);
+                      if (pos !== i) host.setPosition(p.id, pos);
+                    }}
+                  />
+                )}
+                {isHost && (
+                  <>
+                    {p.id !== room.host_player_id && kickArmed !== p.id && (
+                      <button
+                        type="button"
+                        onClick={() => setRenaming({ id: p.id, name: p.display_name })}
+                        aria-label={`تعديل اسم ${p.display_name}`}
+                        className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center bg-black/30 text-slate-300"
+                      >
+                        <Pencil size={16} />
+                      </button>
+                    )}
+                    {p.id !== room.host_player_id && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (kickArmed !== p.id) return setKickArmed(p.id);
+                          setKickArmed(null);
+                          await host.kick(p.id);
+                        }}
+                        onBlur={() => setKickArmed((c) => (c === p.id ? null : c))}
+                        aria-label={kickArmed === p.id ? `تأكيد طرد ${p.display_name}` : `طرد ${p.display_name}`}
+                        className={`shrink-0 h-9 rounded-xl flex items-center justify-center ${
+                          kickArmed === p.id ? "px-2.5 bg-[#b3202a] text-xs animate-pulse" : "w-9 bg-black/30 text-slate-300"
+                        }`}
+                      >
+                        {kickArmed === p.id ? "طرد؟" : <X size={18} />}
+                      </button>
+                    )}
+                  </>
+                )}
+              </li>
+            )
+          )}
         </ol>
       </Panel>
 

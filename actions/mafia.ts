@@ -59,6 +59,9 @@ import type {
   MafiaTeam,
 } from "@/types";
 
+/** رقم لاعب (uuid) — قبل ما يوصل للقاعدة */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * كل تعديل على لعبة المافيا يمر من هنا.
  *
@@ -621,6 +624,10 @@ export async function joinMafiaRoom(input: {
     await admin.from("mafia_secrets").update({ token }).eq("player_id", sameName.id);
     return { success: true, data: { roomCode, token } };
   }
+
+  // لاعب جديد: حد الاسم (اللي رجع بنفس اسمه القديم الأطول دخل فوق)
+  const fresh = MafiaNameSchema.safeParse(displayName);
+  if (!fresh.success) return fail(fresh.error.issues[0]?.message ?? "الاسم غير صحيح.");
 
   const { count } = await admin
     .from("mafia_players")
@@ -2853,6 +2860,40 @@ export async function kickMafiaPlayer(input: { roomCode: string; playerId: strin
   // صوته انحذف — نحدّث العداد ومين صوّت على مين
   if (room.phase === "voting") await syncVoteTally(admin, room);
 
+  return { success: true };
+}
+
+/**
+ * المنشئ يعدّل اسم لاعب (أو اسمه هو) — بغرفة الانتظار بس، قبل ما تبدأ اللعبة:
+ * الإعلانات والملاحظات تنكتب بالأسماء، فالتعديل بعد البداية يلخبطها.
+ * نفس فحص الاسم (حد الحروف)، والتعديل على لاعب من نفس الغرفة بس. جوال اللاعب يكمّل بنفس مفتاحه.
+ */
+export async function hostRenameMafiaPlayer(input: {
+  roomCode: string;
+  playerId: string;
+  displayName: string;
+}): Promise<ActionResult> {
+  const ctx = await requireHost(input.roomCode);
+  if (!ctx.ok) return fail(ctx.error);
+  const { admin, room } = ctx;
+  if (room.phase !== "lobby") return fail("تقدر تعدّل الأسماء في غرفة الانتظار بس.");
+  if (typeof input.playerId !== "string" || !UUID_RE.test(input.playerId)) return fail("اللاعب مو موجود بالغرفة.");
+
+  const parsed = MafiaNameSchema.safeParse(input.displayName);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "الاسم غير صحيح.");
+
+  const { data, error } = await admin
+    .from("mafia_players")
+    .update({ display_name: parsed.data })
+    .eq("id", input.playerId)
+    .eq("room_code", room.room_code)
+    .select("id");
+  if (error) {
+    if (error.code === "23505") return fail("هذا الاسم مستخدم");
+    console.error("hostRenameMafiaPlayer error:", error);
+    return fail("تعذّر تعديل الاسم.");
+  }
+  if (!data || data.length === 0) return fail("اللاعب مو موجود بالغرفة.");
   return { success: true };
 }
 

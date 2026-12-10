@@ -342,6 +342,7 @@ type MafiaHostOp =
   | "host-end"
   | "host-again"
   | "host-kick"
+  | "host-rename"
   | "host-settings"
   | "host-new-room"
   | "host-close";
@@ -1692,6 +1693,8 @@ export function useMafiaGame(
       killCheater: (playerId: string) => press("host-cheat", { playerId }),
       endGame: () => press("host-end"),
       kick: (playerId: string) => press("host-kick", { playerId }, false),
+      /** يعدّل اسم لاعب بغرفة الانتظار (نفس الاسم مرة ثانية ما يغيّر شي، فالإعادة سليمة) */
+      rename: (playerId: string, displayName: string) => press("host-rename", { playerId, displayName }, false),
       playAgain: () => press("host-again"),
       addBots: () => run(() => addMafiaBots(roomCode)),
       setDiscussion: (seconds: number) => press("host-discussion-time", { seconds }, false),

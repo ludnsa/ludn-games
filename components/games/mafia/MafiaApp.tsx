@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Cairo } from "next/font/google";
 import { LogIn, Loader2, AlertCircle, DoorOpen, Undo2, Crown } from "lucide-react";
 import {
@@ -15,6 +15,7 @@ import { MAFIA_CONFIG, MAFIA_GAME, mafiaCardSrc } from "@/constants/mafia";
 import { useMafiaGame, type MafiaSession } from "@/hooks/games/mafia/useMafiaGame";
 import { unlockMafiaAudio } from "@/lib/game/mafia-sounds";
 import { readMafiaSession, writeMafiaSession } from "@/lib/game/mafia-session";
+import { clampPlayerName, JOIN_NAME_MAX } from "@/lib/player-name";
 import MafiaSetupForm, { DEFAULT_MAFIA_SETTINGS } from "./MafiaSetupForm";
 import MafiaScreen from "./MafiaScreen";
 import MafiaFxLayer, { MafiaBackdrop, MAFIA_STAGE_ID } from "./MafiaFxLayer";
@@ -132,6 +133,16 @@ function MafiaInGame({
   useEffect(() => {
     if (phase === "closed") writeMafiaSession(null);
   }, [phase]);
+
+  // انقفلت وهالجوال مو فاتح الصفحة (مثلاً القفل التلقائي): أول ما يفتح ينساها ويطلع له نموذج الدخول
+  // على طول. إلا لو المنشئ نقلهم لغرفة جديدة: شاشة الكود الجديد تظل
+  const firstPhase = useRef<string | null>(null);
+  const movedTo = ctx.room?.settings.movedTo;
+  useEffect(() => {
+    if (!phase || firstPhase.current !== null) return;
+    firstPhase.current = phase;
+    if (phase === "closed" && !movedTo) onLost();
+  }, [phase, movedTo, onLost]);
 
   // جلسة منشئ محفوظة قبل علامة host: نعلّمها، عشان ما يطلع له سؤال "ترجع ولا غرفة جديدة"
   const isHost = Boolean(ctx.me?.isHost);
@@ -318,8 +329,7 @@ function MafiaCreate({ onCreated, notice }: { onCreated: (s: MafiaSession) => vo
             <span className={LABEL}>اسمك (أنت تلعب معهم)</span>
             <input
               value={name}
-              maxLength={16}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => setName(clampPlayerName(e.target.value))}
               placeholder="اكتب اسمك"
               className={FIELD}
             />
@@ -412,8 +422,7 @@ function MafiaJoin({ onJoined, notice }: { onJoined: (s: MafiaSession) => void; 
             <span className={LABEL}>اسمك</span>
             <input
               value={name}
-              maxLength={16}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => setName(clampPlayerName(e.target.value, JOIN_NAME_MAX.mafia))}
               placeholder="اكتب اسمك"
               className={FIELD}
             />

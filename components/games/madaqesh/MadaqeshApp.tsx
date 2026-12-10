@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Cairo } from "next/font/google";
 import { LogIn, Loader2, AlertCircle, DoorOpen, Undo2, Crown } from "lucide-react";
 import { createMadaqeshRoom, getMadaqeshRoomPublicInfo, joinMadaqeshRoom, leaveMadaqeshRoom } from "@/actions/madaqesh";
@@ -8,6 +8,7 @@ import { checkAccessAction } from "@/app/actions/gameAccess";
 import { MADAQESH_CONFIG, MADAQESH_GAME } from "@/constants/madaqesh";
 import { useMadaqeshGame, type MadaqeshSession } from "@/hooks/games/madaqesh/useMadaqeshGame";
 import { readMadaqeshSession, writeMadaqeshSession } from "@/lib/game/madaqesh-session";
+import { clampPlayerName, JOIN_NAME_MAX } from "@/lib/player-name";
 import MadaqeshSettingsForm, { DEFAULT_MADAQESH_SETTINGS } from "./MadaqeshSettingsForm";
 import MadaqeshScreen from "./MadaqeshScreen";
 import { btn, Panel } from "./MadaqeshParts";
@@ -94,6 +95,16 @@ function InGame({
   useEffect(() => {
     if (phase === "closed") writeMadaqeshSession(null);
   }, [phase]);
+
+  // انقفلت وهالجوال مو فاتح الصفحة (مثلاً القفل التلقائي): أول ما يفتح ينساها ويطلع له نموذج الدخول
+  // على طول. إلا لو المنشئ نقلهم لغرفة جديدة: شاشة الكود الجديد تظل
+  const firstPhase = useRef<string | null>(null);
+  const movedTo = ctx.room?.settings.movedTo;
+  useEffect(() => {
+    if (!phase || firstPhase.current !== null) return;
+    firstPhase.current = phase;
+    if (phase === "closed" && !movedTo) onLost();
+  }, [phase, movedTo, onLost]);
 
   // جلسة المنشئ: نعلّمها عشان ما يطلع له سؤال "ترجع ولا غرفة جديدة"
   useEffect(() => {
@@ -220,7 +231,7 @@ function CreateRoom({ onCreated, notice }: { onCreated: (s: MadaqeshSession) => 
         >
           <label className="flex flex-col gap-2">
             <span className={`font-bold text-sm ${MQ_MUTED}`}>اسمك (أنت تلعب معهم)</span>
-            <input value={name} maxLength={16} onChange={(e) => setName(e.target.value)} placeholder="اكتب اسمك" className={inputClass} />
+            <input value={name} onChange={(e) => setName(clampPlayerName(e.target.value))} placeholder="اكتب اسمك" className={inputClass} />
           </label>
           <ErrorLine error={error} />
         </MadaqeshSettingsForm>
@@ -300,7 +311,7 @@ function JoinRoom({ onJoined, notice }: { onJoined: (s: MadaqeshSession) => void
           </label>
           <label className="flex flex-col gap-2">
             <span className={`font-bold text-sm ${MQ_MUTED}`}>اسمك</span>
-            <input value={name} maxLength={16} onChange={(e) => setName(e.target.value)} placeholder="اكتب اسمك" className={inputClass} />
+            <input value={name} onChange={(e) => setName(clampPlayerName(e.target.value, JOIN_NAME_MAX.madaqesh))} placeholder="اكتب اسمك" className={inputClass} />
           </label>
           <ErrorLine error={error} />
           <button type="submit" disabled={busy || !info || closed} className={btn.primary}>

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { HIVE_ROOM_CODE_RE, LETTERS_HIVE_CONFIG } from "@/constants/letters-hive";
 import { MAFIA_OPTIONAL_ROLES } from "@/constants/mafia";
+import { PLAYER_NAME_MAX, playerNameLength } from "@/lib/player-name";
 
 // نفس حدود قيد القاعدة contact_messages_form_chk (supabase/migrations/0013_fix_contact_messages.sql)
 export const ContactMessageSchema = z.object({
@@ -79,10 +80,27 @@ export const QuizLifelineSchema = z.object({
   targetPlayerId: z.uuid().nullable().optional(),
 });
 
+// ---------------------------------------------------------------
+// أسماء اللاعبين (المافيا ومداقش ولاعبي تحدي الفئات): نفس الفحص ونفس العد (lib/player-name.ts)
+// ---------------------------------------------------------------
+
+/**
+ * أي اسم محفوظ — حتى القديم الأطول من الحد. للرجوع بنفس الاسم بالضبط بس (لاعب داخل أصلاً)،
+ * وما ينحفظ فيه اسم جديد. (الحد الكبير بالوحدات حماية من نص طويل مرة)
+ */
+export const PlayerNameLooseSchema = z.string().trim().min(2, "الاسم قصير جداً").max(100, "الاسم طويل جداً");
+
+/** اسم جديد (إنشاء، دخول، تعديل): PLAYER_NAME_MAX حرف بالكثير، بالحروف اللي تبان */
+export const PlayerNameSchema = PlayerNameLooseSchema.refine(
+  (name) => playerNameLength(name) <= PLAYER_NAME_MAX,
+  "الاسم طويل جداً"
+);
+
 export const QuizJoinSchema = z.object({
   roomCode: QuizRoomCodeSchema,
   deviceId: z.string().trim().min(6, "معرّف الجهاز غير صحيح").max(100),
-  displayName: z.string().trim().min(2, "الاسم قصير جداً").max(20, "الاسم طويل جداً"),
+  // الحد ينفحص بالسيرفر بعد ما نعرف إذا هو نفس اللاعب بنفس اسمه القديم (joinQuizRoom)
+  displayName: PlayerNameLooseSchema,
   team: z.union([z.literal(1), z.literal(2)]),
 });
 
@@ -98,11 +116,7 @@ export const MafiaRoomCodeSchema = z
 
 export const MafiaTokenSchema = z.string().trim().min(20, "مفتاح اللاعب غير صحيح").max(100);
 
-export const MafiaNameSchema = z
-  .string()
-  .trim()
-  .min(2, "الاسم قصير جداً")
-  .max(16, "الاسم طويل جداً");
+export const MafiaNameSchema = PlayerNameSchema;
 
 export const MafiaSettingsSchema = z.object({
   maxPlayers: z.number().int().min(7, "أقل عدد 7 لاعبين").max(20, "أكثر عدد 20 لاعب"),
@@ -122,7 +136,8 @@ export const MafiaCreateSchema = z.object({
 
 export const MafiaJoinSchema = z.object({
   roomCode: MafiaRoomCodeSchema,
-  displayName: MafiaNameSchema,
+  // الحد ينفحص بعد ما نعرف إذا هو نفس اللاعب رجع بنفس اسمه القديم (joinMafiaRoom)
+  displayName: PlayerNameLooseSchema,
 });
 
 export const MafiaSessionSchema = z.object({
@@ -155,7 +170,8 @@ export const MadaqeshCreateSchema = z.object({
 
 export const MadaqeshJoinSchema = z.object({
   roomCode: MadaqeshRoomCodeSchema,
-  displayName: MadaqeshNameSchema,
+  // الحد ينفحص بعد ما نعرف إذا هو نفس اللاعب رجع بنفس اسمه القديم (joinMadaqeshRoom)
+  displayName: PlayerNameLooseSchema,
 });
 
 export const MadaqeshSessionSchema = z.object({

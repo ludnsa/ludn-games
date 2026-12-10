@@ -10,6 +10,7 @@ import {
   endMadaqeshGame,
   forceMadaqeshResponses,
   getMadaqeshMe,
+  hostRenameMadaqeshPlayer,
   isMadaqeshDevMode,
   kickMadaqeshPlayer,
   newMadaqeshRoom,
@@ -423,6 +424,8 @@ export function useMadaqeshGame(
       setPosition,
       shuffle: () => run(() => shuffleMadaqeshPlayers(roomCode)),
       kick: (playerId: string) => run(() => kickMadaqeshPlayer({ roomCode, playerId })),
+      /** يعدّل اسم لاعب قبل البدء */
+      rename: (playerId: string, displayName: string) => run(() => hostRenameMadaqeshPlayer({ roomCode, playerId, displayName })),
       out: (playerId: string) => run(() => outMadaqeshPlayer({ roomCode, playerId })),
       newRoom: async () => {
         const res = await run(() => newMadaqeshRoom(roomCode));

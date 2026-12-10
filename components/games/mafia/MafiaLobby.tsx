@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { MAFIA_GAME, MAFIA_MODES, MAFIA_ROLES } from "@/constants/mafia";
 import { isFastMafia, mafiaCitizenCount } from "@/lib/game/mafia-engine";
+import { clampPlayerName } from "@/lib/player-name";
 import type { MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
 import type { MafiaRole } from "@/types";
 import MafiaSetupForm from "./MafiaSetupForm";
@@ -35,6 +36,8 @@ export default function MafiaLobby({ ctx }: { ctx: MafiaGameCtx }) {
   // الطرد يحتاج ضغطتين: الأولى تسأل "طرد؟"، والثانية تطرد
   const [kickArmed, setKickArmed] = useState<string | null>(null);
   const [newName, setNewName] = useState<string | null>(null);
+  // المنشئ يعدّل اسم لاعب: رقم اللاعب والاسم اللي يكتبه
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   // وضع التجربة: فئة المنشئ (null = عشوائي)
   const [devRole, setDevRole] = useState<MafiaRole | null>(null);
 
@@ -123,46 +126,93 @@ export default function MafiaLobby({ ctx }: { ctx: MafiaGameCtx }) {
           </span>
         </div>
         <ul className="grid grid-cols-2 gap-1.5">
-          {players.map((p) => (
-            <li
-              key={p.id}
-              className={`min-w-0 flex items-center gap-2 p-1.5 rounded-[14px] bg-ludn-surface-2 border text-sm font-black animate-in zoom-in-95 ${
-                p.id === me?.id ? "border-ludn-gold/60" : "border-ludn-line"
-              }`}
-            >
-              <span
-                aria-hidden
-                className="w-[30px] h-[30px] shrink-0 rounded-full grid place-items-center text-sm font-black text-ludn-gold-ink"
-                style={{ background: avatarColor(p.seat) }}
-              >
-                {p.display_name.trim().charAt(0)}
-              </span>
-              <span className="flex-1 min-w-0 break-words leading-tight">{p.display_name}</span>
-              {p.id === room.host_player_id && <Crown size={15} className="text-ludn-gold shrink-0" />}
-              {isHost && p.id !== room.host_player_id && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (kickArmed !== p.id) {
-                      setKickArmed(p.id);
-                      return;
-                    }
-                    setKickArmed(null);
-                    await host.kick(p.id);
+          {players.map((p) =>
+            renaming?.id === p.id ? (
+              <li key={p.id} className="col-span-2 p-1.5 rounded-[14px] bg-ludn-surface-2 border border-ludn-gold/60">
+                <form
+                  className="flex gap-2"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const name = renaming.name.trim();
+                    if (name === p.display_name) return setRenaming(null);
+                    const res = await host.rename(p.id, name);
+                    if (res?.success) setRenaming(null);
                   }}
-                  onBlur={() => setKickArmed((cur) => (cur === p.id ? null : cur))}
-                  aria-label={kickArmed === p.id ? `تأكيد طرد ${p.display_name}` : `طرد ${p.display_name}`}
-                  className={`shrink-0 h-[30px] rounded-[10px] flex items-center justify-center transition-all ${
-                    kickArmed === p.id
-                      ? "px-2 bg-rose-600 text-white text-xs font-black animate-pulse"
-                      : "w-[30px] text-ludn-muted hover:text-rose-400"
-                  }`}
                 >
-                  {kickArmed === p.id ? "طرد؟" : <X size={16} />}
-                </button>
-              )}
-            </li>
-          ))}
+                  <input
+                    autoFocus
+                    value={renaming.name}
+                    onChange={(e) => setRenaming({ id: p.id, name: clampPlayerName(e.target.value) })}
+                    aria-label={`اسم ${p.display_name} الجديد`}
+                    className={`${FIELD} flex-1 min-w-0`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || renaming.name.trim().length < 2}
+                    className="px-4 rounded-[14px] bg-ludn-gold text-ludn-gold-ink font-black disabled:opacity-40"
+                  >
+                    حفظ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRenaming(null)}
+                    className="px-3 shrink-0 rounded-[14px] bg-ludn-surface border border-ludn-line font-black"
+                  >
+                    إلغاء
+                  </button>
+                </form>
+              </li>
+            ) : (
+              <li
+                key={p.id}
+                className={`min-w-0 flex items-center gap-2 p-1.5 rounded-[14px] bg-ludn-surface-2 border text-sm font-black animate-in zoom-in-95 ${
+                  p.id === me?.id ? "border-ludn-gold/60" : "border-ludn-line"
+                }`}
+              >
+                <span
+                  aria-hidden
+                  className="w-[30px] h-[30px] shrink-0 rounded-full grid place-items-center text-sm font-black text-ludn-gold-ink"
+                  style={{ background: avatarColor(p.seat) }}
+                >
+                  {p.display_name.trim().charAt(0)}
+                </span>
+                <span className="flex-1 min-w-0 break-words leading-tight">{p.display_name}</span>
+                {p.id === room.host_player_id && <Crown size={15} className="text-ludn-gold shrink-0" />}
+                {isHost && p.id !== room.host_player_id && kickArmed !== p.id && (
+                  <button
+                    type="button"
+                    onClick={() => setRenaming({ id: p.id, name: p.display_name })}
+                    aria-label={`تعديل اسم ${p.display_name}`}
+                    className="shrink-0 w-[30px] h-[30px] rounded-[10px] flex items-center justify-center text-ludn-muted hover:text-ludn-gold-text"
+                  >
+                    <Pencil size={15} />
+                  </button>
+                )}
+                {isHost && p.id !== room.host_player_id && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (kickArmed !== p.id) {
+                        setKickArmed(p.id);
+                        return;
+                      }
+                      setKickArmed(null);
+                      await host.kick(p.id);
+                    }}
+                    onBlur={() => setKickArmed((cur) => (cur === p.id ? null : cur))}
+                    aria-label={kickArmed === p.id ? `تأكيد طرد ${p.display_name}` : `طرد ${p.display_name}`}
+                    className={`shrink-0 h-[30px] rounded-[10px] flex items-center justify-center transition-all ${
+                      kickArmed === p.id
+                        ? "px-2 bg-rose-600 text-white text-xs font-black animate-pulse"
+                        : "w-[30px] text-ludn-muted hover:text-rose-400"
+                    }`}
+                  >
+                    {kickArmed === p.id ? "طرد؟" : <X size={16} />}
+                  </button>
+                )}
+              </li>
+            )
+          )}
           {Array.from({ length: Math.max(0, max - players.length) }).map((_, i) => (
             <li
               key={`empty-${i}`}
@@ -183,14 +233,14 @@ export default function MafiaLobby({ ctx }: { ctx: MafiaGameCtx }) {
             className="mt-3 flex gap-2"
             onSubmit={async (e) => {
               e.preventDefault();
+              if (newName.trim() === me?.name) return setNewName(null);
               if (await ctx.rename(newName.trim())) setNewName(null);
             }}
           >
             <input
               autoFocus
               value={newName}
-              maxLength={16}
-              onChange={(e) => setNewName(e.target.value)}
+              onChange={(e) => setNewName(clampPlayerName(e.target.value))}
               aria-label="اسمك الجديد"
               className={`${FIELD} flex-1 min-w-0`}
             />

@@ -4,6 +4,7 @@ import { getGameUserId, getSupabaseServiceRole } from "@/lib/supabase/server";
 import { shuffleArray } from "@/lib/game/shuffle";
 import { QUIZ_CONFIG, QUIZ_GAME, QUIZ_LIFELINES, quizTotalCells } from "@/constants/quiz-grid";
 import {
+  PlayerNameSchema,
   QuizJoinSchema,
   QuizLifelineSchema,
   QuizPrepareSessionSchema,
@@ -1175,6 +1176,18 @@ export async function joinQuizRoom(input: {
 
   if (!room) return fail("لم نجد غرفة بهذا الرمز.");
   if (room.game_state === "gameOver") return fail("هذه الجلسة انتهت.");
+
+  // حد الاسم: اللي راجع بنفس جهازه ونفس اسمه القديم (حتى لو أطول) يدخل، غيره ينفحص
+  const { data: existing } = await admin
+    .from("quiz_session_players")
+    .select("display_name")
+    .eq("room_code", roomCode)
+    .eq("device_id", deviceId)
+    .maybeSingle();
+  if (existing?.display_name !== displayName) {
+    const fresh = PlayerNameSchema.safeParse(displayName);
+    if (!fresh.success) return fail(fresh.error.issues[0]?.message ?? "الاسم غير صحيح.");
+  }
 
   const { data, error } = await admin
     .from("quiz_session_players")

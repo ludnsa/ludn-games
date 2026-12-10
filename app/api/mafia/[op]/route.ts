@@ -8,6 +8,7 @@ import {
   closeMafiaRoom,
   endMafiaGameNow,
   getMafiaMyView,
+  hostRenameMafiaPlayer,
   kickMafiaPlayer,
   killCheaterMafiaPlayer,
   killSilencedMafiaPlayer,
@@ -134,6 +135,10 @@ async function run(op: string, b: Body) {
     case "host-kick":
       if (typeof b.playerId !== "string") return BAD;
       return kickMafiaPlayer({ roomCode, playerId: b.playerId });
+    case "host-rename":
+      // المنشئ يعدّل اسم لاعب بغرفة الانتظار
+      if (typeof b.playerId !== "string" || typeof b.displayName !== "string") return BAD;
+      return hostRenameMafiaPlayer({ roomCode, playerId: b.playerId, displayName: b.displayName });
     case "host-settings":
       if (!b.settings || typeof b.settings !== "object") return BAD;
       return updateMafiaSettings({ roomCode, settings: b.settings as MafiaSettings });

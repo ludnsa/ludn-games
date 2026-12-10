@@ -9,6 +9,7 @@ import {
   MadaqeshCreateSchema,
   MadaqeshDecisionSchema,
   MadaqeshJoinSchema,
+  MadaqeshNameSchema,
   MadaqeshRoomCodeSchema,
   MadaqeshSessionSchema,
   MadaqeshSettingsSchema,
@@ -41,6 +42,9 @@ import type {
   MadaqeshRound,
   MadaqeshSettings,
 } from "@/types/madaqesh";
+
+/** رقم لاعب (uuid) — قبل ما يوصل للقاعدة */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type ActionResult<T = undefined> =
   | ({ success: true } & (T extends undefined ? object : { data: T }))
@@ -491,6 +495,10 @@ export async function joinMadaqeshRoom(input: {
     return { success: true, data: { roomCode, token } };
   }
 
+  // لاعب جديد: حد الاسم (اللي رجع بنفس اسمه القديم الأطول دخل فوق)
+  const fresh = MadaqeshNameSchema.safeParse(displayName);
+  if (!fresh.success) return fail(fresh.error.issues[0]?.message ?? "الاسم غير صحيح.");
+
   // لاعب جديد حتى بنص اللعبة: رصيد البداية، ومكانه آخر الترتيب، ويلعب من الجولة الجاية
   // (ترتيب الجولة الشغالة ثابت فيها، والجولة الجاية تنبني من كل اللاعبين بالمقاعد)
   const { count } = await admin
@@ -864,6 +872,40 @@ export async function kickMadaqeshPlayer(input: { roomCode: string; playerId: st
     }
   }
   await runBots(admin, room.room_code);
+  return { success: true };
+}
+
+/**
+ * المنشئ يعدّل اسم لاعب (أو اسمه هو) — بغرفة الانتظار بس، قبل ما تبدأ اللعبة:
+ * نفس قاعدة المافيا، عشان ما تتغير الأسماء وسط الجولات.
+ * نفس فحص الاسم (حد الحروف)، والتعديل على لاعب من نفس الغرفة بس. جوال اللاعب يكمّل بنفس مفتاحه.
+ */
+export async function hostRenameMadaqeshPlayer(input: {
+  roomCode: string;
+  playerId: string;
+  displayName: string;
+}): Promise<ActionResult> {
+  const ctx = await requireHost(input.roomCode);
+  if (!ctx.ok) return fail(ctx.error);
+  const { admin, room } = ctx;
+  if (room.phase !== "lobby") return fail("تقدر تعدّل الأسماء قبل البدء بس.");
+  if (typeof input.playerId !== "string" || !UUID_RE.test(input.playerId)) return fail("اللاعب مو موجود بالغرفة.");
+
+  const parsed = MadaqeshNameSchema.safeParse(input.displayName);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "الاسم غير صحيح.");
+
+  const { data, error } = await admin
+    .from("madaqesh_players")
+    .update({ display_name: parsed.data })
+    .eq("id", input.playerId)
+    .eq("room_code", room.room_code)
+    .select("id");
+  if (error) {
+    if (error.code === "23505") return fail("هذا الاسم مستخدم");
+    console.error("hostRenameMadaqeshPlayer error:", error);
+    return fail("تعذّر تعديل الاسم.");
+  }
+  if (!data || data.length === 0) return fail("اللاعب مو موجود بالغرفة.");
   return { success: true };
 }
 

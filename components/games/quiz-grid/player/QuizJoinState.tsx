@@ -2,6 +2,7 @@
 import React from "react";
 import { LogIn, Loader2, AlertCircle } from "lucide-react";
 import { QUIZ_GAME } from "@/constants/quiz-grid";
+import { clampPlayerName, JOIN_NAME_MAX } from "@/lib/player-name";
 import { QuizCardIcon } from "@/components/games/quiz-grid/shared/QuizCardIcon";
 import { QZ_BTN_PRIMARY, QZ_GLASS, QZ_INPUT } from "@/components/games/quiz-grid/shared/quizUi";
 import type { useQuizPlayer } from "@/hooks/games/quiz-grid/useQuizPlayer";
@@ -58,8 +59,7 @@ export default function QuizJoinState({ ctx }: { ctx: Ctx }) {
             id="name"
             type="text"
             value={displayName}
-            maxLength={20}
-            onChange={(e) => setDisplayName(e.target.value)}
+            onChange={(e) => setDisplayName(clampPlayerName(e.target.value, JOIN_NAME_MAX.quiz))}
             placeholder="اكتب اسمك هنا"
             className={`w-full p-4 rounded-2xl font-black text-lg focus:border-cyan-300 ${QZ_INPUT}`}
           />
