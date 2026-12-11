@@ -7,6 +7,7 @@ import { MAFIA_CONFIG, MAFIA_ROLES, mafiaCardSrc, mafiaIconSrc } from "@/constan
 import { isMafiaMuted, setMafiaMuted, subscribeMafiaMuted, unlockMafiaAudio } from "@/lib/game/mafia-sounds";
 import type { MafiaAnnouncementKind, MafiaRole } from "@/types";
 import { mafiaRoleCardLines } from "@/lib/guides/mafia";
+import { AGENT_KILLED_TEXT, killAnnouncementText } from "@/lib/game/mafia-engine";
 import { GuideText } from "@/components/guides/GuideContent";
 import { BAR_BTN, CARD } from "./mafiaUi";
 
@@ -159,6 +160,33 @@ export function AnnouncementIcon({ kind, className = "w-12 h-12" }: { kind: Mafi
     >
       <Moon className="w-1/2 h-1/2" />
     </span>
+  );
+}
+
+/**
+ * مكان "تم اغتيال العميل" بسطر الإعلان — بس لو السطر نفس نص ذبح العميل بالضبط (killAnnouncementText(اسم, true))،
+ * وإلا -1. نفس المقارنة بالنص اللي بالمؤثر، وبدون أي معلومة ثانية
+ */
+function agentKilledAt(a: { kind: MafiaAnnouncementKind; text: string }): number {
+  if (a.kind !== "kill") return -1;
+  const head = killAnnouncementText("");
+  const tail = killAnnouncementText("", true).slice(head.length);
+  if (!a.text.startsWith(head) || !a.text.endsWith(tail)) return -1;
+  const name = a.text.slice(head.length, a.text.length - tail.length);
+  if (!name || killAnnouncementText(name, true) !== a.text) return -1;
+  return a.text.length - AGENT_KILLED_TEXT.length;
+}
+
+/** نص سطر الإعلان (الصباح، نتائج الليلة، ليلة الحسم): "تم اغتيال العميل" عريضة وحمرا، وباقي السطر مثل ما هو */
+export function AnnouncementText({ a }: { a: { kind: MafiaAnnouncementKind; text: string } }) {
+  const at = agentKilledAt(a);
+  if (at < 0) return <>{a.text}</>;
+  return (
+    <>
+      {a.text.slice(0, at)}
+      {/* الجملة كلها بسطر واحد (ما تنقسم بين سطرين) */}
+      <span className="font-black text-red-400 whitespace-nowrap">{AGENT_KILLED_TEXT}</span>
+    </>
   );
 }
 

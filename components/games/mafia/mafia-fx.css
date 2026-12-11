@@ -1085,6 +1085,11 @@
   font-weight: 800;
   color: var(--tone-soft);
 }
+/* "…" بالعنوان: رسمته بخط العناوين تطلع كأنها نقطة وحدة — نرسمه بخط الواجهة (العرض بس، النص نفسه ما يتغيّر) */
+.mfx-dots {
+  font-family: "Cairo", sans-serif;
+  font-weight: 900;
+}
 .mfx-tone-red { --tone-soft: #ff8a96; }
 .mfx-tone-green { --tone-soft: #a7f3d0; }
 .mfx-tone-olive { --tone-soft: #d9f99d; }

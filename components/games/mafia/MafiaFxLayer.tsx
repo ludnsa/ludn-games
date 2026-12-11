@@ -51,11 +51,32 @@ function Caption({ small, title, sub, tone = "gold" }: { small?: string; title?:
   return (
     <div className={`mfx-cap mfx-tone-${tone}`}>
       {small && <span className="mfx-cap-small">{small}</span>}
-      {title && <p className="mfx-cap-title">{title}</p>}
+      {title && <p className="mfx-cap-title">{withDots(title)}</p>}
       {sub && <p className="mfx-cap-sub">{sub}</p>}
     </div>
   );
 }
+
+/**
+ * "…" بالعنوان بخط ثاني (mfx-dots): رسمته بخط العناوين تطلع كأنها نقطة وحدة.
+ * العرض بس — النص نفسه ما يتغيّر (نفس الحروف بالضبط)
+ */
+function withDots(text: string): React.ReactNode {
+  if (!text.includes("…")) return text;
+  return text.split("…").flatMap((part, i) =>
+    i === 0
+      ? [part]
+      : [
+          <span key={i} className="mfx-dots">
+            …
+          </span>,
+          part,
+        ]
+  );
+}
+
+/** عنوان مؤثر اغتيال العميل (عند الكل غير العميل نفسه) */
+const AGENT_KILLED_TITLE = `${AGENT_KILLED_TEXT}!`;
 
 /** ستايل المشهد: عرض البطاقة ولحظة طلوع العنوان */
 const sceneStyle = (capAt: number, extra: Record<string, string> = {}) =>
@@ -66,9 +87,12 @@ function KillScene({ fx }: SceneProps) {
   const d = fx.data;
   const personal = fx.kind === "victim" || fx.kind === "victim_hushed" || fx.kind === "victim_cheat";
   const card = <NameCard name={d.name} me={personal} width={CARD_W} />;
-  // الضحية العميل: "تم اغتيال العميل" تطلع مرة وحدة بالمؤثر (الكلمة الصغيرة)، والعنوان نص الذبح بدونها.
+  // الضحية العميل (نفس نص الإعلان بالضبط — agentKilled): العنوان الكبير "تم اغتيال العميل!"، وتحته نص الذبح
+  // بدون الجملة، وبدون الكلمة الصغيرة (الجملة ما تتكرر). جوال العميل نفسه: مؤثر موته الخاص (personal) مثل ما هو.
   // سطر النتيجة بعد المؤثر يظل كامل (نص الإعلان نفسه)
-  const title = personal ? d.title : fx.kind === "kill" && d.agentKilled && d.name ? killAnnouncementText(d.name) : d.text;
+  const agentKilled = fx.kind === "kill" && Boolean(d.agentKilled && d.name);
+  const title = personal ? d.title : agentKilled ? AGENT_KILLED_TITLE : d.text;
+  const sub = personal ? d.sub : agentKilled ? killAnnouncementText(d.name ?? "") : undefined;
   return (
     <div className="mfx-st" style={sceneStyle(0.42, { "--cut": "calc(var(--len) * 0.31)" })}>
       <span className="mfx-glow mfx-glow-red" />
@@ -78,12 +102,7 @@ function KillScene({ fx }: SceneProps) {
           {d.icon && <img src={mafiaIconSrc(d.icon)} alt="" className="mfx-st-badge" />}
         </div>
       </div>
-      <Caption
-        small={fx.kind === "kill" ? (d.agentKilled ? AGENT_KILLED_TEXT : "تم الاغتيال") : undefined}
-        title={title}
-        sub={personal ? d.sub : undefined}
-        tone="red"
-      />
+      <Caption small={fx.kind === "kill" && !agentKilled ? "تم الاغتيال" : undefined} title={title} sub={sub} tone="red" />
     </div>
   );
 }

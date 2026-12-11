@@ -6,7 +6,7 @@ import { RotateCcw, Loader2, Home, DoorOpen, Moon, VenetianMask, Ghost, Crosshai
 import { MAFIA_ROLES } from "@/constants/mafia";
 import { isJokerWin } from "@/lib/game/mafia-engine";
 import type { MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
-import { AnnouncementIcon, Panel, RoleIcon } from "./MafiaParts";
+import { AnnouncementIcon, AnnouncementText, Panel, RoleIcon } from "./MafiaParts";
 import { WinHero } from "./MafiaWinFx";
 import MafiaHomeButton from "./MafiaHomeButton";
 import { BTN_DANGER, BTN_GOLD, BTN_SOFT, NOTE } from "./mafiaUi";
@@ -86,7 +86,9 @@ export default function MafiaGameOver({ ctx }: { ctx: MafiaGameCtx }) {
             {endNotes.map((a, i) => (
               <li key={i} className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-rose-950/50 border border-rose-500/25 text-[15px] font-black">
                 <AnnouncementIcon kind={a.kind} className="w-9 h-9" />
-                <span className="flex-1 min-w-0 break-words leading-snug">{a.text}</span>
+                <span className="flex-1 min-w-0 break-words leading-snug">
+                  <AnnouncementText a={a} />
+                </span>
               </li>
             ))}
           </ul>

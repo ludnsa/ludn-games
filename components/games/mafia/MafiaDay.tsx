@@ -27,6 +27,7 @@ import { MAFIA_SKIP_KEY, blastText, isSecretVote } from "@/lib/game/mafia-engine
 import { mafiaMorningSchedule, morningLineWaitsFx, type MafiaGameCtx } from "@/hooks/games/mafia/useMafiaGame";
 import {
   AnnouncementIcon,
+  AnnouncementText,
   DiscussionTimePicker,
   Panel,
   PlayerPicker,
@@ -74,7 +75,9 @@ export function MafiaMorning({ ctx }: { ctx: MafiaGameCtx }) {
             style={{ animationDelay: `${live && !fx ? schedule[i] : 0}ms`, animationDuration: "600ms", animationFillMode: "both" }}
           >
             <AnnouncementIcon kind={a.kind} className="w-10 h-10" />
-            <p className="text-[15px] font-black leading-snug">{a.text}</p>
+            <p className="text-[15px] font-black leading-snug">
+              <AnnouncementText a={a} />
+            </p>
           </div>
         );
       })}
@@ -313,7 +316,9 @@ export function MafiaDiscussion({ ctx }: { ctx: MafiaGameCtx }) {
             {results.map((a, i) => (
               <li key={i} className={`${INSET} flex items-center gap-2.5 p-2.5 ${held.has(all.indexOf(a)) ? "invisible" : ""}`}>
                 <AnnouncementIcon kind={a.kind} className="w-9 h-9" />
-                <span className="text-[13px] font-bold leading-snug">{a.text}</span>
+                <span className="text-[13px] font-bold leading-snug">
+                  <AnnouncementText a={a} />
+                </span>
               </li>
             ))}
           </ul>
